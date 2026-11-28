@@ -75,10 +75,16 @@ interface ReferralInfo {
   code: string;
 }
 
+interface PaymentConfig {
+  paydunya: { enabled: boolean; visibleTo?: string[] };
+  cinetpay: { enabled: boolean };
+}
+
 function AbonnementContent() {
   const { user, profile } = useAuth();
   const searchParams = useSearchParams();
   const [loading, setLoading] = useState<string | null>(null);
+  const [paymentConfig, setPaymentConfig] = useState<PaymentConfig | null>(null);
   const [error, setError] = useState('');
   const [referralCode, setReferralCode] = useState('');
   const [referralInfo, setReferralInfo] = useState<ReferralInfo | null>(null);
@@ -90,6 +96,17 @@ function AbonnementContent() {
   const [cancelLoading, setCancelLoading] = useState(false);
   const [cancelSuccess, setCancelSuccess] = useState(false);
   const [showRenew, setShowRenew] = useState(false);
+
+  // Chargement config paiements (ON/OFF par provider)
+  useEffect(() => {
+    fetch('/api/admin/payment-config')
+      .then(r => r.json())
+      .then(setPaymentConfig)
+      .catch(() => {
+        // Défaut : Stripe activé, PayDunya visible seulement pour amourcool
+        setPaymentConfig({ paydunya: { enabled: false, visibleTo: ['amourcool@gmail.com'] }, cinetpay: { enabled: true } });
+      });
+  }, []);
 
   // Pré-remplir avec le code sauvegardé sur le profil, ou depuis l'URL
   useEffect(() => {
@@ -157,6 +174,15 @@ function AbonnementContent() {
       setReferralLoading(false);
     }
   };
+
+  // Visibilité des providers selon la config Firestore
+  const userEmail = user?.email ?? '';
+  const showPaydunya =
+    paymentConfig === null // pendant le chargement : on cache (sera affiché une fois reçu)
+      ? false
+      : (paymentConfig.paydunya.enabled ||
+         (Array.isArray(paymentConfig.paydunya.visibleTo) && paymentConfig.paydunya.visibleTo.includes(userEmail)));
+  const showCinetpay = paymentConfig?.cinetpay?.enabled ?? false;
 
   const getDiscountedPrice = (basePrice: number) => {
     if (!referralInfo?.valid) return basePrice;
@@ -448,7 +474,7 @@ function AbonnementContent() {
       )}
 
       {/* Bannière PayDunya indisponible */}
-      {PAYDUNYA_DOWN && (
+      {showPaydunya && PAYDUNYA_DOWN && (
         <div style={{ marginBottom: 20, padding: '14px 18px', background: '#fff7ed', border: '1.5px solid #fb923c', borderRadius: 14, display: 'flex', alignItems: 'flex-start', gap: 12 }}>
           <span style={{ fontSize: 20, flexShrink: 0 }}>🚧</span>
           <div>
@@ -522,7 +548,8 @@ function AbonnementContent() {
               </ul>
 
 
-              {/* Bouton Mobile Money */}
+              {/* Bouton Mobile Money — affiché selon config Firestore */}
+              {showPaydunya && (
               <button
                 disabled={PAYDUNYA_DOWN || loading === plan.id}
                 onClick={() => !PAYDUNYA_DOWN && handlePaydunya(plan.id)}
@@ -545,6 +572,7 @@ function AbonnementContent() {
                   : PAYDUNYA_DOWN ? '🚧 Mobile Money — indisponible temporairement'
                   : '🌍 Mobile Money (Orange, Wave…)'}
               </button>
+              )}
 
               {/* Bouton Stripe — prix = équivalent FCFA converti en EUR, réduction parrainage incluse */}
               {plan.stripeEnabled && (
@@ -576,7 +604,7 @@ function AbonnementContent() {
       )}
 
       {/* Section PayDunya */}
-      <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 20, padding: 24, marginBottom: 16 }}>
+      {showPaydunya && <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 20, padding: 24, marginBottom: 16 }}>
         <h3 style={{ fontWeight: 700, color: '#9a3412', marginBottom: 8, fontSize: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
           🌍 Mobile Money — Afrique de l&apos;Ouest (PayDunya)
         </h3>
@@ -601,7 +629,7 @@ function AbonnementContent() {
             </div>
           ))}
         </div>
-      </div>
+      </div>}
 
       {/* Section Stripe */}
       <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 20, padding: 24, marginBottom: 16 }}>
