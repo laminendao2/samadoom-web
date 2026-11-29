@@ -393,3 +393,57 @@ export async function activatePaydunyaPayment(token: string): Promise<PaydunyaAc
     throw err; // re-throw pour que verify-and-activate logge le 500
   }
 }
+
+// ─── Bictorys ────────────────────────────────────────────────────────────────
+
+export type BictorysActivation =
+  | { result: 'activated'; expiresAt: Date }
+  | { result: 'already' }
+  | { result: 'not_found' }
+  | { result: 'not_paid'; status: string }
+  | { result: 'mismatch' };
+
+/**
+ * Active un paiement Bictorys à partir de la paymentReference reçue dans le webhook.
+ * Le webhook a déjà fourni status=SUCCEEDED ; on vérifie en Firestore que le montant
+ * correspond avant d'activer l'abonnement.
+ */
+export async function activateBictorysPayment(
+  paymentReference: string,
+  webhookAmount?: number,
+): Promise<BictorysActivation> {
+  if (!paymentReference || typeof paymentReference !== 'string') {
+    return { result: 'not_found' };
+  }
+
+  const paymentRef = adminDb.collection('payments').doc(paymentReference);
+  const paymentSnap = await paymentRef.get();
+  if (!paymentSnap.exists) return { result: 'not_found' };
+
+  const payment = paymentSnap.data()!;
+  if (payment.provider && payment.provider !== 'bictorys') return { result: 'not_found' };
+  if (payment.status === 'completed') return { result: 'already' };
+
+  // Vérification du montant si fourni par le webhook (tolérance ±10 %)
+  if (typeof webhookAmount === 'number' && Number.isFinite(webhookAmount)) {
+    const expectedAmount = Number(payment.amount);
+    const amountOk = webhookAmount > 0 && webhookAmount >= Math.floor(expectedAmount * 0.9);
+    if (!amountOk) {
+      console.error(`Bictorys mismatch for ${paymentReference}: paid=${webhookAmount} expected=${payment.amount}`);
+      return { result: 'mismatch' };
+    }
+  }
+
+  try {
+    const done = await finalizePaidPayment(paymentReference, {
+      paidAmount: webhookAmount ?? payment.amount,
+    });
+    if (done.result === 'activated') {
+      console.log(`✅ Bictorys: Plan ${payment.plan} activé pour ${payment.userId} (jusqu'au ${done.expiresAt.toISOString()})`);
+    }
+    return done;
+  } catch (err) {
+    console.error(`❌ Bictorys finalizePaidPayment failed for ref=${paymentReference} userId=${payment.userId}:`, err);
+    throw err;
+  }
+}

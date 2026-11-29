@@ -20,7 +20,7 @@ interface Plan {
 
 // Les montants FCFA doivent rester alignés avec src/lib/plans.ts (facturation serveur)
 // ⚠️ Passer à false dès que PayDunya est rétabli
-const PAYDUNYA_DOWN = true;
+const PAYDUNYA_DOWN = false; // ✅ Bictorys actif
 // Taux fixe CFA (1 EUR = 655.957 XOF)
 const EUR_RATE = 655.957;
 /** Convertit un montant FCFA en centimes EUR (arrondi) puis affiche €X.XX */
@@ -232,7 +232,7 @@ function AbonnementContent() {
     return undefined;
   };
 
-  const handlePaydunya = async (planId: string) => {
+  const handleBictorys = async (planId: string) => {
     if (!user) return;
     setError('');
     setLoading(planId);
@@ -240,7 +240,7 @@ function AbonnementContent() {
       const codeToSend = await referralForPayment();
       if (codeToSend === undefined) return;
       const idToken = await user.getIdToken();
-      const res = await fetch('/api/paydunya/create-invoice', {
+      const res = await fetch('/api/bictorys/create-charge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
         body: JSON.stringify({
@@ -250,8 +250,8 @@ function AbonnementContent() {
       });
       const data = await res.json();
       if (data.checkoutUrl) {
-        // Stocker le token PayDunya avant la redirection pour l'activer au retour
-        if (data.token) sessionStorage.setItem('paydunya_pending_token', data.token);
+
+
         window.location.href = data.checkoutUrl;
       } else {
         setError(data.error || 'Erreur lors de la création du paiement');
@@ -552,7 +552,7 @@ function AbonnementContent() {
               {showPaydunya && (
               <button
                 disabled={PAYDUNYA_DOWN || loading === plan.id}
-                onClick={() => !PAYDUNYA_DOWN && handlePaydunya(plan.id)}
+                onClick={() => !PAYDUNYA_DOWN && handleBictorys(plan.id)}
                 title={PAYDUNYA_DOWN ? 'Service temporairement indisponible' : undefined}
                 style={{
                   width: '100%',
@@ -606,7 +606,7 @@ function AbonnementContent() {
       {/* Section PayDunya */}
       {showPaydunya && <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 20, padding: 24, marginBottom: 16 }}>
         <h3 style={{ fontWeight: 700, color: '#9a3412', marginBottom: 8, fontSize: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
-          🌍 Mobile Money — Afrique de l&apos;Ouest (PayDunya)
+          🌍 Mobile Money — Afrique de l&apos;Ouest (Wave, Orange…)
         </h3>
         <p style={{ fontSize: 13, color: '#c2410c', marginBottom: 16 }}>
           Payez directement avec votre mobile money en FCFA — sans carte bancaire.
