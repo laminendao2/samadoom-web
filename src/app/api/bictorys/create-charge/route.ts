@@ -10,7 +10,6 @@ const BICTORYS_BASE_URL =
     ? 'https://api.bictorys.com'
     : 'https://api.test.bictorys.com';
 
-const EUR_TO_XOF = 655.957;
 const REFERRAL_DISCOUNT = 0.05;
 
 export async function POST(req: NextRequest) {
@@ -29,7 +28,7 @@ export async function POST(req: NextRequest) {
     }
 
     const planData = PAYDUNYA_PLANS[plan];
-    const baseAmountXOF = Math.round(planData.priceEUR * EUR_TO_XOF);
+    const baseAmount = planData.amount; // already in XOF
 
     // Validate referral code if provided
     let validatedReferralCode: string | null = null;
@@ -46,8 +45,8 @@ export async function POST(req: NextRequest) {
     }
 
     const finalAmount = discountApplied
-      ? Math.round(baseAmountXOF * (1 - REFERRAL_DISCOUNT))
-      : baseAmountXOF;
+      ? Math.round(baseAmount * (1 - REFERRAL_DISCOUNT))
+      : baseAmount;
 
     const paymentReference = `${userId}-${plan}-${Date.now()}`;
     const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://samadoom.com';
