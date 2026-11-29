@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const { userId, userEmail } = user;
+    const { uid: userId, email: userEmail } = user;
 
     const body = await req.json();
     const { plan, referralCode } = body as { plan: string; referralCode?: string };
