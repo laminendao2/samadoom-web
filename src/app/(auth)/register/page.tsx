@@ -30,7 +30,7 @@ function RegisterForm() {
   const [referralName, setReferralName] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { signUp, signInWithGoogle } = useAuth();
+  const { signUp, signInWithGoogle, logout } = useAuth();
   const router = useRouter();
 
   const validateReferral = async (code: string) => {
@@ -51,6 +51,13 @@ function RegisterForm() {
     setLoading(true);
     try {
       await signUp(email, password, name, roleKey);
+      if (roleKey === 'admin') {
+        // Les comptes administrateur sont validés par l'équipe SamaDoom avant activation
+        await logout();
+        alert("Demande envoyée ✅\nVotre compte administrateur doit être validé par l'équipe SamaDoom. Vous pourrez vous connecter dès la validation.");
+        router.replace('/login?role=admin');
+        return;
+      }
       router.replace('/dashboard');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : '';
