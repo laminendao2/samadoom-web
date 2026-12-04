@@ -70,6 +70,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         unsubProfile = onSnapshot(doc(db, 'users', u.uid), (snap) => {
           if (snap.exists()) {
             const data = snap.data();
+            // Compte admin en attente de validation (ou refusé) : pas d'accès
+            if (data.status === 'pending' || data.status === 'rejected') {
+              setProfile(null);
+              setLoading(false);
+              signOut(auth).catch(() => {});
+              return;
+            }
             const subscriptionEnd = resolveSubscriptionEnd(data.subscriptionEnd);
 
             // Calculer isPro : tenir compte de planExpiresAt et cancelAtPeriodEnd
@@ -128,6 +135,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const cred = await createUserWithEmailAndPassword(auth, email, password);
     await setDoc(doc(db, 'users', cred.user.uid), {
       name, email, role, roles: [role], isPro: false, createdAt: serverTimestamp(),
+      // Un compte admin doit être validé par le SuperAdmin avant d'avoir des droits
+      ...(role === 'admin' ? { status: 'pending' } : {}),
     });
   };
 

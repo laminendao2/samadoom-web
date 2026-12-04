@@ -150,6 +150,9 @@ export default function SuperAdminDashboard() {
   const [retryResult, setRetryResult] = useState<{ activated: number; already: number; cancelled: number; total: number } | null>(null);
   const [expireLoading, setExpireLoading] = useState(false);
   const [expireResult, setExpireResult] = useState<{ checked: number; expired: number; activated: number } | null>(null);
+  // Gestion des providers de paiement
+  const [pmConfig, setPmConfig] = useState<{ paydunya: { enabled: boolean; visibleTo?: string[] }; cinetpay: { enabled: boolean } } | null>(null);
+  const [pmSaving, setPmSaving] = useState<string | null>(null); // provider en cours de sauvegarde
 
   const isSuperAdmin =
     profile?.role === 'superadmin' || (profile?.roles ?? []).includes('superadmin');
@@ -170,6 +173,15 @@ export default function SuperAdminDashboard() {
 
     return () => unsubPayments();
   }, [profile]);
+
+  // Chargement config paiements
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    fetch('/api/admin/payment-config')
+      .then(r => r.json())
+      .then(setPmConfig)
+      .catch(() => {});
+  }, [isSuperAdmin]);
 
   const range = periodRange(periodMode, anchor, customFrom, customTo);
   const fromIso = range?.from ? range.from.toISOString() : '';
@@ -270,6 +282,24 @@ export default function SuperAdminDashboard() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function toggleProvider(provider: 'paydunya' | 'cinetpay') {
+    if (!pmConfig) return;
+    setPmSaving(provider);
+    const newEnabled = !pmConfig[provider].enabled;
+    const body = { [provider]: { ...pmConfig[provider], enabled: newEnabled } };
+    try {
+      const idToken = await getAuth().currentUser?.getIdToken();
+      const res = await fetch('/api/admin/payment-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (data.ok) setPmConfig(data.config);
+    } catch { /* silencieux */ }
+    finally { setPmSaving(null); }
   }
 
   if (!isSuperAdmin) return null;
@@ -508,6 +538,71 @@ export default function SuperAdminDashboard() {
               </div>
             </div>
           )}
+
+          {/* ── Gestion des paiements ──────────────────────── */}
+          <div className="bg-white rounded-2xl border border-gray-100 p-6 mb-8">
+            <h2 className="font-black text-gray-900 text-base mb-4">🔧 Gestion des modes de paiement</h2>
+            {!pmConfig ? (
+              <p className="text-sm text-gray-400">Chargement…</p>
+            ) : (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
+                {/* PayDunya */}
+                <div style={{
+                  flex: '1 1 240px', background: '#fff7ed', border: '1.5px solid #fed7aa',
+                  borderRadius: 16, padding: 20,
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <span style={{ fontWeight: 800, fontSize: 15, color: '#9a3412' }}>🌍 PayDunya</span>
+                    <button
+                      disabled={!!pmSaving}
+                      onClick={() => toggleProvider('paydunya')}
+                      style={{
+                        padding: '6px 18px', borderRadius: 999, fontWeight: 700, fontSize: 13,
+                        border: 'none', cursor: pmSaving ? 'not-allowed' : 'pointer',
+                        background: pmConfig.paydunya.enabled ? '#dc2626' : '#16a34a',
+                        color: 'white', opacity: pmSaving === 'paydunya' ? 0.6 : 1,
+                        transition: 'background 0.2s',
+                      }}>
+                      {pmSaving === 'paydunya' ? '…' : pmConfig.paydunya.enabled ? '🔴 Désactiver' : '🟢 Activer'}
+                    </button>
+                  </div>
+                  <p style={{ fontSize: 13, color: '#c2410c', margin: 0 }}>
+                    État : <strong>{pmConfig.paydunya.enabled ? '✅ Actif (visible tous)' : '🔴 Désactivé (caché pour les utilisateurs)'}</strong>
+                  </p>
+                  {Array.isArray(pmConfig.paydunya.visibleTo) && pmConfig.paydunya.visibleTo.length > 0 && (
+                    <p style={{ fontSize: 11, color: '#9a3412', marginTop: 6 }}>
+                      Visible pour : {pmConfig.paydunya.visibleTo.join(', ')}
+                    </p>
+                  )}
+                </div>
+
+                {/* CinetPay */}
+                <div style={{
+                  flex: '1 1 240px', background: '#eff6ff', border: '1.5px solid #bfdbfe',
+                  borderRadius: 16, padding: 20,
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <span style={{ fontWeight: 800, fontSize: 15, color: '#1e40af' }}>💳 CinetPay</span>
+                    <button
+                      disabled={!!pmSaving}
+                      onClick={() => toggleProvider('cinetpay')}
+                      style={{
+                        padding: '6px 18px', borderRadius: 999, fontWeight: 700, fontSize: 13,
+                        border: 'none', cursor: pmSaving ? 'not-allowed' : 'pointer',
+                        background: pmConfig.cinetpay.enabled ? '#dc2626' : '#16a34a',
+                        color: 'white', opacity: pmSaving === 'cinetpay' ? 0.6 : 1,
+                        transition: 'background 0.2s',
+                      }}>
+                      {pmSaving === 'cinetpay' ? '…' : pmConfig.cinetpay.enabled ? '🔴 Désactiver' : '🟢 Activer'}
+                    </button>
+                  </div>
+                  <p style={{ fontSize: 13, color: '#1d4ed8', margin: 0 }}>
+                    État : <strong>{pmConfig.cinetpay.enabled ? '✅ Actif (visible tous)' : '🔴 Désactivé'}</strong>
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Quick links */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">

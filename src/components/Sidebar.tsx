@@ -32,12 +32,18 @@ const NAV_BY_ROLE: Record<string, { href: string; icon: string; label: string }[
     { href: '/profile',    icon: '👤', label: 'Profil' },
   ],
   admin: [
-    { href: '/dashboard',   icon: '🏠',  label: 'Accueil' },
-    { href: '/admin/users', icon: '👥',  label: 'Membres' },
-    { href: '/admin/ecole', icon: '🏫',  label: 'Mon école' },
-    { href: '/abonnement',  icon: '⭐',  label: 'Abonnement' },
-    { href: '/referral',    icon: '🤝',  label: 'Parrainage' },
-    { href: '/profile',     icon: '👤',  label: 'Profil' },
+    { href: '/dashboard',        icon: '🏠',  label: 'Accueil' },
+    { href: '/admin/users',      icon: '👥',  label: 'Membres' },
+    { href: '/admin/ecole',      icon: '🏫',  label: 'Mon école' },
+    { href: '/admin/classes',    icon: '🏛️',  label: 'Classes' },
+    { href: '/admin/emplois',    icon: '📅',  label: 'Emploi du temps' },
+    { href: '/admin/absences',   icon: '📋',  label: 'Absences' },
+    { href: '/admin/paiements',  icon: '💰',  label: 'Paiements' },
+    { href: '/admin/programmes', icon: '📚',  label: 'Matières' },
+    { href: '/admin/bulletins',  icon: '📊',  label: 'Bulletins' },
+    { href: '/abonnement',       icon: '⭐',  label: 'Abonnement' },
+    { href: '/referral',         icon: '🤝',  label: 'Parrainage' },
+    { href: '/profile',          icon: '👤',  label: 'Profil' },
   ],
   superadmin: [
     { href: '/dashboard',         icon: '🏠',  label: 'Accueil' },
@@ -58,6 +64,13 @@ const MOBILE_NAV_BY_ROLE: Record<string, { href: string; icon: string; label: st
     { href: '/cours',      icon: '🎒', label: 'Mes cours' },
     { href: '/referral',   icon: '🤝', label: 'Parrainage' },
     { href: '/abonnement', icon: '⭐', label: 'Abonnement' },
+  ],
+  admin: [
+    { href: '/dashboard',       icon: '🏠', label: 'Accueil' },
+    { href: '/admin/users',     icon: '👥', label: 'Membres' },
+    { href: '/admin/classes',   icon: '🏛️', label: 'Classes' },
+    { href: '/admin/absences',  icon: '📋', label: 'Absences' },
+    { href: '/admin/bulletins', icon: '📊', label: 'Bulletins' },
   ],
 };
 const ROLE_COLORS: Record<string, string> = {
@@ -206,7 +219,7 @@ export default function Sidebar() {
         </div>
 
         {/* Nav */}
-        <nav className="flex-1 p-3 space-y-0.5">
+        <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
           {nav.map((item) => {
             const active = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href));
             return (
