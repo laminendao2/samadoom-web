@@ -23,14 +23,15 @@ export const DEFAULT_REFERRAL_SETTINGS: ReferralSettings = {
   ],
 };
 
-const CONFIG_REF = adminDb.collection('config').doc('referralSettings');
+// Lazy ref — adminDb peut être null en Preview Vercel (env vars absentes au build)
+function getConfigRef() { return adminDb.collection('config').doc('referralSettings'); }
 
 export async function GET(req: NextRequest) {
   const decoded = await verifyRequestUser(req);
   if (!decoded) return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });
   if (!(await isSuperAdminUid(decoded.uid))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
-  const snap = await CONFIG_REF.get();
+  const snap = await getConfigRef().get();
   const data = snap.exists ? snap.data() as ReferralSettings : DEFAULT_REFERRAL_SETTINGS;
   return NextResponse.json(data);
 }
@@ -53,7 +54,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Lire les taux actuels (non modifiables via l'UI)
-  const existing = (await CONFIG_REF.get()).data() as ReferralSettings | undefined;
+  const existing = (await getConfigRef().get()).data() as ReferralSettings | undefined;
   const rates = existing?.levels.map(l => l.rate)
     ?? DEFAULT_REFERRAL_SETTINGS.levels.map(l => l.rate);
 
@@ -67,6 +68,6 @@ export async function POST(req: NextRequest) {
     updatedBy: decoded.uid,
   };
 
-  await CONFIG_REF.set(updated);
+  await getConfigRef().set(updated);
   return NextResponse.json({ ok: true, settings: updated });
 }
