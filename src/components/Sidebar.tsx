@@ -24,6 +24,8 @@ const NAV_BY_ROLE: Record<string, { href: string; icon: string; label: string }[
   ],
   professeur: [
     { href: '/dashboard',  icon: '🏠', label: 'Accueil' },
+    { href: '/prof/halaqa', icon: '🕌', label: 'Ma halaqa & cours' },
+    { href: '/prof/video', icon: '🎥', label: 'Classe vidéo' },
     { href: '/eleves',     icon: '🎓', label: 'Mes élèves' },
     { href: '/cours',      icon: '📚', label: 'Cours' },
     { href: '/coran',      icon: '📖', label: 'Coran' },
@@ -33,6 +35,9 @@ const NAV_BY_ROLE: Record<string, { href: string; icon: string; label: string }[
   ],
   admin: [
     { href: '/dashboard',   icon: '🏠',  label: 'Accueil' },
+    { href: '/admin/eleves',      icon: '🎓',  label: 'Élèves' },
+    { href: '/admin/professeurs', icon: '👨‍🏫', label: 'Professeurs' },
+    { href: '/admin/classes',     icon: '🏛️',  label: 'Classes' },
     { href: '/admin/users', icon: '👥',  label: 'Membres' },
     { href: '/admin/ecole', icon: '🏫',  label: 'Mon école' },
     { href: '/abonnement',  icon: '⭐',  label: 'Abonnement' },

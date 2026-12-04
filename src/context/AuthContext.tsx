@@ -1,10 +1,10 @@
 'use client';
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, ReactNode } from 'react';
 import {
   onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
   signInWithPopup, GoogleAuthProvider, signOut, User,
 } from 'firebase/auth';
-import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, Timestamp, collection, query, where } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase';
 
 export interface UserProfile {
@@ -95,8 +95,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               uid: u.uid,
               email: u.email || '',
               name: data.name || '',
-              role: data.role || 'eleve',
-              roles: data.roles || [],
+              role: (Array.isArray(data.role) ? data.role[0] : data.role) || 'eleve',
+              roles: Array.isArray(data.roles) ? data.roles : Array.isArray(data.role) ? data.role : [],
               isPro,
               subscriptionEnd,
               ecoleId: data.ecoleId || null,
@@ -126,6 +126,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (unsubProfile) unsubProfile();
     };
   }, []);
+
+  // Co-admin d'une école (ecoles.coAdmins[]) : accès aux pages Admin comme dans l'app
+  const [coAdmin, setCoAdmin] = useState(false);
+  useEffect(() => {
+    if (!user?.uid) { setCoAdmin(false); return; }
+    return onSnapshot(query(collection(db, 'ecoles'), where('coAdmins', 'array-contains', user.uid)),
+      s => setCoAdmin(!s.empty), () => setCoAdmin(false));
+  }, [user?.uid]);
+  const mergedProfile = useMemo(() => {
+    if (!profile || !coAdmin) return profile;
+    const roles = profile.roles && profile.roles.length ? profile.roles : [profile.role];
+    if (roles.includes('admin')) return profile;
+    return { ...profile, roles: [...roles, 'admin'] };
+  }, [profile, coAdmin]);
 
   const signIn = async (email: string, password: string) => {
     await signInWithEmailAndPassword(auth, email, password);
@@ -162,13 +176,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Switch active role locally (no Firestore write) — only allowed roles in profile.roles
   const switchRole = (newRole: string) => {
     if (!profile) return;
-    const allowed = profile.roles || [profile.role];
+    const allowed = [...(mergedProfile?.roles || []), profile.role];
     if (!allowed.includes(newRole) && newRole !== profile.role) return;
     setProfile({ ...profile, role: newRole });
   };
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, signIn, signUp, signInWithGoogle, logout, switchRole }}>
+    <AuthContext.Provider value={{ user, profile: mergedProfile, loading, signIn, signUp, signInWithGoogle, logout, switchRole }}>
       {children}
     </AuthContext.Provider>
   );
