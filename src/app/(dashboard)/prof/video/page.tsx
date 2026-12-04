@@ -5,9 +5,13 @@
  * Les élèves rejoignent depuis l'app (carte « Cours vidéo ») sans rien changer.
  * Partage d'écran : 2e connexion Agora qui publie l'écran, uid écrit dans profScreenUid
  * (exactement comme le fait l'app mobile).
+ * Invitation / Salle d'attente :
+ *  - invitedEleves[] : UIDs invités (vide = tout le monde peut rejoindre)
+ *  - waitingRoom[]   : élèves qui demandent à entrer
+ *  - acceptedEleves[]: élèves acceptés par le prof
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { doc, setDoc, updateDoc, deleteDoc, getDoc, serverTimestamp, collection, query, where, onSnapshot } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, deleteDoc, getDoc, serverTimestamp, collection, query, where, onSnapshot, arrayUnion } from 'firebase/firestore';
 import type {
   IAgoraRTCClient, IAgoraRTCRemoteUser, ICameraVideoTrack, IMicrophoneAudioTrack, ILocalVideoTrack, ILocalAudioTrack,
 } from 'agora-rtc-sdk-ng';
@@ -58,6 +62,8 @@ export default function ProfVideoPage() {
   const [elapsed, setElapsed] = useState(0);
   const [groupeEleves, setGroupeEleves] = useState<{id:string;name?:string;email?:string}[]>([]);
   const [groupeCode, setGroupeCode] = useState('');
+  const [selectedEleves, setSelectedEleves] = useState<Set<string>>(new Set());
+  const [waitingRoom, setWaitingRoom] = useState<{uid:string;name?:string}[]>([]);
 
   const AgoraRef = useRef<AgoraNS | null>(null);
   const clientRef = useRef<IAgoraRTCClient | null>(null);
@@ -72,7 +78,7 @@ export default function ProfVideoPage() {
   const startedRef = useRef<number>(0);
   const liveRef = useRef(false);
 
-  // Charger les élèves de la halaqa pour l'invitation
+  // Charger les élèves de la halaqa
   useEffect(() => {
     if (!uid) return;
     return onSnapshot(query(collection(db, 'groupes'), where('profUid', '==', uid)), s => {
@@ -84,6 +90,14 @@ export default function ProfVideoPage() {
       }, () => {});
     }, () => {});
   }, [uid]);
+
+  // Écouter la salle d'attente en direct
+  useEffect(() => {
+    if (phase !== 'live' || !uid) return;
+    return onSnapshot(doc(db, 'videoRooms', uid), snap => {
+      if (snap.exists()) setWaitingRoom(snap.data().waitingRoom || []);
+    });
+  }, [phase, uid]);
 
   // Une salle existe déjà (lancée depuis le téléphone) ?
   const [existing, setExisting] = useState<boolean>(false);
@@ -127,12 +141,37 @@ export default function ProfVideoPage() {
     setRemotes([]);
   }, [stopShare, uid]);
 
-  // Fermer l'onglet = fin du cours (comme raccrocher dans l'app)
+  // Fermer l'onglet = fin du cours
   useEffect(() => {
     const onUnload = () => { if (liveRef.current) cleanup(true); };
     window.addEventListener('beforeunload', onUnload);
     return () => { window.removeEventListener('beforeunload', onUnload); if (liveRef.current) cleanup(true); };
   }, [cleanup]);
+
+  // Accepter / Refuser un élève de la salle d'attente
+  const acceptEleve = async (eUid: string, eName?: string) => {
+    try {
+      await updateDoc(doc(db, 'videoRooms', uid), {
+        waitingRoom: waitingRoom.filter(e => e.uid !== eUid),
+        acceptedEleves: arrayUnion(eUid),
+      });
+    } catch {}
+  };
+  const refuseEleve = async (eUid: string) => {
+    try {
+      await updateDoc(doc(db, 'videoRooms', uid), {
+        waitingRoom: waitingRoom.filter(e => e.uid !== eUid),
+      });
+    } catch {}
+  };
+
+  const toggleSelectEleve = (id: string) => {
+    setSelectedEleves(prev => {
+      const s = new Set(prev);
+      s.has(id) ? s.delete(id) : s.add(id);
+      return s;
+    });
+  };
 
   const start = async () => {
     if (!uid) return;
@@ -144,7 +183,7 @@ export default function ProfVideoPage() {
       const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
       clientRef.current = client;
       client.on('user-published', async (u, mediaType) => {
-        if (u.uid === screenUidRef.current) return; // notre propre écran
+        if (u.uid === screenUidRef.current) return;
         await client.subscribe(u, mediaType);
         if (mediaType === 'audio') u.audioTrack?.play();
         refreshRemotes();
@@ -176,12 +215,14 @@ export default function ProfVideoPage() {
         active: true, mode: 'agora', channelName, profAgoraUid: localUid, profScreenUid: null,
         creneauId: null, profUid: uid, profNom: profile?.name || 'Professeur', coursNom: coursNom.trim() || 'Cours',
         startedAt: serverTimestamp(), controls: { muteAllAudio: false, muteAllVideo: false },
+        invitedEleves: selectedEleves.size > 0 ? [...selectedEleves] : [],
+        waitingRoom: [], acceptedEleves: [],
       });
       liveRef.current = true;
       startedRef.current = Date.now();
       setControls({ muteAllAudio: false, muteAllVideo: false });
       setPhase('live');
-      if (!mic || !cam) setError(!mic && !cam ? 'Caméra et micro inaccessibles : autorisez-les dans le navigateur (icône 🔒 de la barre d’adresse).' : !cam ? 'Caméra inaccessible — vous restez en audio.' : 'Micro inaccessible.');
+      if (!mic || !cam) setError(!mic && !cam ? 'Caméra et micro inaccessibles : autorisez-les dans le navigateur (icône 🔒 de la barre d'adresse).' : !cam ? 'Caméra inaccessible — vous restez en audio.' : 'Micro inaccessible.');
     } catch (e) {
       await cleanup(true);
       setPhase('lobby');
@@ -240,24 +281,55 @@ export default function ProfVideoPage() {
     catch { setControls(c => ({ ...c, [key]: !value })); }
   };
 
-  const end = async () => { await cleanup(true); setPhase('lobby'); setSharing(false); setMicOn(true); setCamOn(true); setElapsed(0); };
+  const end = async () => { await cleanup(true); setPhase('lobby'); setSharing(false); setMicOn(true); setCamOn(true); setElapsed(0); setWaitingRoom([]); };
 
   if (profile && !isTeacher) return <div className="p-8"><Notice kind="warn">Cette page est réservée aux professeurs.</Notice></div>;
 
+  /* ── LOBBY ─────────────────────────────────────────────────────── */
   if (phase !== 'live') {
     return (
       <div>
-        <PageHeader title="Classe vidéo" icon="🎥" subtitle="Faites cours depuis l’ordinateur — vos élèves rejoignent depuis l’application" color="from-red-800 to-red-600" />
+        <PageHeader title="Classe vidéo" icon="🎥" subtitle="Faites cours depuis l'ordinateur — vos élèves rejoignent depuis l'application" color="from-red-800 to-red-600" />
         <div className="max-w-xl mx-auto px-4 py-8 space-y-4">
           {error && <Notice kind="error">{error}</Notice>}
           {existing && <Notice kind="warn">Un cours est déjà ouvert (peut-être depuis votre téléphone). En démarrer un ici le remplacera : les élèves seront basculés sur celui-ci.</Notice>}
           <div className="bg-white rounded-2xl border shadow-sm p-6 space-y-4">
             <Field label="Nom du cours"><input className={inputCls} value={coursNom} onChange={e => setCoursNom(e.target.value)} /></Field>
             <ul className="text-sm text-gray-600 space-y-1">
-              <li>🎓 Vos élèves cliquent sur <b>« Cours vidéo »</b> dans l’application.</li>
-              <li>🖥️ Vous pourrez <b>partager votre écran</b> (une fenêtre, un onglet ou tout l’écran).</li>
+              <li>🎓 Vos élèves cliquent sur <b>« Cours vidéo »</b> dans l'application.</li>
+              <li>🖥️ Vous pourrez <b>partager votre écran</b> (une fenêtre, un onglet ou tout l'écran).</li>
               <li>🔇 Vous pouvez couper les micros / caméras de tous les élèves.</li>
             </ul>
+
+            {/* Sélection des élèves à inviter */}
+            {groupeEleves.length > 0 && (
+              <div className="border-t pt-4 space-y-2">
+                <p className="text-sm font-bold text-gray-700">🎯 Inviter des élèves spécifiques</p>
+                <p className="text-xs text-gray-400">Si vous ne sélectionnez personne, tous les élèves de la halaqa peuvent rejoindre librement.</p>
+                <div className="space-y-1 max-h-44 overflow-y-auto rounded-xl border p-2 bg-gray-50">
+                  {groupeEleves.map(e => (
+                    <label key={e.id} className="flex items-center gap-2.5 cursor-pointer hover:bg-white p-1.5 rounded-lg transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={selectedEleves.has(e.id)}
+                        onChange={() => toggleSelectEleve(e.id)}
+                        className="w-4 h-4 accent-orange-500"
+                      />
+                      <span className="w-7 h-7 rounded-full bg-orange-100 text-orange-700 text-xs font-black flex items-center justify-center shrink-0">
+                        {String(e.name || e.email || '?')[0].toUpperCase()}
+                      </span>
+                      <span className="text-sm text-gray-700">{e.name || e.email}</span>
+                    </label>
+                  ))}
+                </div>
+                {selectedEleves.size > 0 ? (
+                  <p className="text-xs text-orange-600 font-semibold">✓ {selectedEleves.size} élève{selectedEleves.size > 1 ? 's' : ''} sélectionné{selectedEleves.size > 1 ? 's' : ''} — les autres devront demander à entrer</p>
+                ) : (
+                  <p className="text-xs text-gray-400">Aucune sélection → cours ouvert à toute la halaqa</p>
+                )}
+              </div>
+            )}
+
             <Btn onClick={start} disabled={phase === 'joining' || !uid}>{phase === 'joining' ? 'Connexion…' : '▶ Démarrer le cours'}</Btn>
           </div>
           <p className="text-xs text-gray-400 text-center">Conseil : Chrome ou Edge. Autorisez la caméra et le micro quand le navigateur le demande.</p>
@@ -266,6 +338,7 @@ export default function ProfVideoPage() {
     );
   }
 
+  /* ── LIVE ───────────────────────────────────────────────────────── */
   const mm = String(Math.floor(elapsed / 60)).padStart(2, '0');
   const ss = String(elapsed % 60).padStart(2, '0');
 
@@ -308,37 +381,75 @@ export default function ProfVideoPage() {
             </div>
           )}
         </div>
-        <div>
-          <p className="text-xs uppercase font-bold text-white/40 mb-2">Élèves</p>
-          {remotes.length === 0
-            ? (
-              <div>
-                <p className="text-sm text-white/40 mb-3">En attente des élèves…</p>
-                {groupeEleves.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-xs text-white/30 mb-1">Halaqa :</p>
-                    {groupeEleves.map(e => (
-                      <div key={e.id} className="flex items-center gap-2 opacity-40">
-                        <span className="w-5 h-5 rounded-full bg-white/10 text-white/60 text-[9px] font-black flex items-center justify-center">{String(e.name||e.email||'?')[0]}</span>
-                        <span className="text-xs">{e.name || e.email}</span>
-                      </div>
-                    ))}
+
+        {/* Panneau droite : élèves + salle d'attente */}
+        <div className="space-y-4">
+          <div>
+            <p className="text-xs uppercase font-bold text-white/40 mb-2">Élèves</p>
+            {remotes.length === 0
+              ? (
+                <div>
+                  <p className="text-sm text-white/40 mb-3">En attente des élèves…</p>
+                  {groupeEleves.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs text-white/30 mb-1">Halaqa :</p>
+                      {groupeEleves.map(e => (
+                        <div key={e.id} className="flex items-center gap-2 opacity-40">
+                          <span className="w-5 h-5 rounded-full bg-white/10 text-white/60 text-[9px] font-black flex items-center justify-center">{String(e.name||e.email||'?')[0]}</span>
+                          <span className="text-xs">{e.name || e.email}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+              : (
+                <div className="grid grid-cols-2 lg:grid-cols-1 gap-3">
+                  {remotes.map((u, i) => <RemoteTile key={String(u.uid)} user={u} label={`Élève ${i + 1}`} />)}
+                </div>
+              )}
+          </div>
+
+          {/* Salle d'attente */}
+          {waitingRoom.length > 0 && (
+            <div className="border border-amber-500/50 rounded-xl p-3 bg-amber-500/10">
+              <p className="text-xs font-bold text-amber-400 mb-2 flex items-center gap-1.5">
+                <span className="inline-flex w-4 h-4 rounded-full bg-amber-500 text-black text-[9px] font-black items-center justify-center">{waitingRoom.length}</span>
+                🚪 Salle d'attente
+              </p>
+              <div className="space-y-2">
+                {waitingRoom.map(e => (
+                  <div key={e.uid} className="flex items-center justify-between gap-2 bg-white/5 rounded-lg p-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-6 h-6 rounded-full bg-amber-500/30 text-amber-300 text-[9px] font-black flex items-center justify-center shrink-0">
+                        {String(e.name || '?')[0].toUpperCase()}
+                      </span>
+                      <span className="text-xs text-white/80 truncate">{e.name || e.uid.slice(0,8)}</span>
+                    </div>
+                    <div className="flex gap-1 shrink-0">
+                      <button
+                        onClick={() => acceptEleve(e.uid, e.name)}
+                        className="text-xs bg-green-600 hover:bg-green-500 rounded-lg px-2.5 py-1.5 font-bold transition-colors"
+                        title="Accepter"
+                      >✓ Accepter</button>
+                      <button
+                        onClick={() => refuseEleve(e.uid)}
+                        className="text-xs bg-red-700 hover:bg-red-600 rounded-lg px-2.5 py-1.5 font-bold transition-colors"
+                        title="Refuser"
+                      >✗</button>
+                    </div>
                   </div>
-                )}
+                ))}
               </div>
-            )
-            : (
-              <div className="grid grid-cols-2 lg:grid-cols-1 gap-3">
-                {remotes.map((u, i) => <RemoteTile key={String(u.uid)} user={u} label={`Élève ${i + 1}`} />)}
-              </div>
-            )}
+            </div>
+          )}
         </div>
       </div>
 
       <div className="sticky bottom-0 bg-gray-900/95 border-t border-white/10 px-4 py-3 flex flex-wrap justify-center gap-3 pb-20 md:pb-3">
         <button onClick={toggleMic} disabled={!micRef.current} className={`rounded-full px-5 py-3 font-bold ${micOn ? 'bg-white/10' : 'bg-red-600'} disabled:opacity-40`}>{micOn ? '🎙️ Micro' : '🔇 Micro coupé'}</button>
         <button onClick={toggleCam} disabled={!camRef.current} className={`rounded-full px-5 py-3 font-bold ${camOn ? 'bg-white/10' : 'bg-red-600'} disabled:opacity-40`}>{camOn ? '📷 Caméra' : '🚫 Caméra coupée'}</button>
-        <button onClick={sharing ? stopShare : startShare} className={`rounded-full px-5 py-3 font-bold ${sharing ? 'bg-amber-500' : 'bg-blue-600'}`}>{sharing ? '⏹ Arrêter le partage' : '🖥️ Partager l’écran'}</button>
+        <button onClick={sharing ? stopShare : startShare} className={`rounded-full px-5 py-3 font-bold ${sharing ? 'bg-amber-500' : 'bg-blue-600'}`}>{sharing ? '⏹ Arrêter le partage' : '🖥️ Partager l'écran'}</button>
         <button onClick={end} className="rounded-full px-5 py-3 font-bold bg-red-700">📞 Terminer le cours</button>
       </div>
     </div>
