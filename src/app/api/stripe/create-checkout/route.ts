@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import Stripe from 'stripe';
 import { adminDb } from '@/lib/firebase-admin';
 import { verifyRequestUser } from '@/lib/server-auth';
 import { Timestamp } from 'firebase-admin/firestore';
@@ -19,9 +18,7 @@ function isReferrerPro(data: FirebaseFirestore.DocumentData | undefined): boolea
   return data.isPro === true;
 }
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: '2026-10-28.endive',
-});
+import { getStripe } from '@/lib/stripe';
 
 // Prix en centimes EUR — 1 EUR = 655.957 XOF (taux fixe CFA)
 // Équivalent exact des tarifs FCFA : montant FCFA / 655.957, arrondi
@@ -83,7 +80,7 @@ export async function POST(req: NextRequest) {
     const origin = process.env.NEXT_PUBLIC_SITE_URL || 'https://samadoom.com';
 
     // Créer la session Stripe Checkout
-    const session = await stripe.checkout.sessions.create({
+    const session = await getStripe().checkout.sessions.create({
       mode: 'payment',
       customer_email: userEmail || undefined,
       line_items: [

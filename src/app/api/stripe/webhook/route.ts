@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import Stripe from 'stripe';
 import { finalizePaidPayment } from '@/lib/subscription';
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: '2026-10-28.endive',
-});
+import type Stripe from 'stripe';
+import { getStripe } from '@/lib/stripe';
 
 export async function POST(req: NextRequest) {
   const body = await req.text();
@@ -14,7 +12,7 @@ export async function POST(req: NextRequest) {
 
   try {
     if (!sig) throw new Error('signature absente');
-    event = stripe.webhooks.constructEvent(body, sig, process.env.STRIPE_WEBHOOK_SECRET!);
+    event = getStripe().webhooks.constructEvent(body, sig, process.env.STRIPE_WEBHOOK_SECRET!);
   } catch (err) {
     console.error('Stripe webhook signature error:', err);
     return NextResponse.json({ error: 'Signature invalide' }, { status: 400 });

@@ -29,5 +29,13 @@ if (!getApps().length) {
   }
 }
 
-export const adminDb = getFirestore();
-export const adminAuth = getAuth();
+// Guard: si initializeApp a échoué (env vars absentes en Preview), getApps() est vide
+// → on ne throw pas à l'import, les routes lanceront une erreur claire à l'exécution
+const isInitialized = getApps().length > 0;
+
+if (!isInitialized) {
+  console.error('[firebase-admin] App non initialisée — adminDb/adminAuth indisponibles (env vars manquantes ?)');
+}
+
+export const adminDb = isInitialized ? getFirestore() : (null as unknown as ReturnType<typeof getFirestore>);
+export const adminAuth = isInitialized ? getAuth() : (null as unknown as ReturnType<typeof getAuth>);
