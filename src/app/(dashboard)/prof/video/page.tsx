@@ -222,7 +222,7 @@ export default function ProfVideoPage() {
       startedRef.current = Date.now();
       setControls({ muteAllAudio: false, muteAllVideo: false });
       setPhase('live');
-      if (!mic || !cam) setError(!mic && !cam ? 'Caméra et micro inaccessibles : autorisez-les dans le navigateur (icône 🔒 de la barre d'adresse).' : !cam ? 'Caméra inaccessible — vous restez en audio.' : 'Micro inaccessible.');
+      if (!mic || !cam) setError(!mic && !cam ? "Caméra et micro inaccessibles : autorisez-les dans le navigateur (icône 🔒 de la barre d'adresse)." : !cam ? "Caméra inaccessible — vous restez en audio." : "Micro inaccessible.");
     } catch (e) {
       await cleanup(true);
       setPhase('lobby');
@@ -449,7 +449,7 @@ export default function ProfVideoPage() {
       <div className="sticky bottom-0 bg-gray-900/95 border-t border-white/10 px-4 py-3 flex flex-wrap justify-center gap-3 pb-20 md:pb-3">
         <button onClick={toggleMic} disabled={!micRef.current} className={`rounded-full px-5 py-3 font-bold ${micOn ? 'bg-white/10' : 'bg-red-600'} disabled:opacity-40`}>{micOn ? '🎙️ Micro' : '🔇 Micro coupé'}</button>
         <button onClick={toggleCam} disabled={!camRef.current} className={`rounded-full px-5 py-3 font-bold ${camOn ? 'bg-white/10' : 'bg-red-600'} disabled:opacity-40`}>{camOn ? '📷 Caméra' : '🚫 Caméra coupée'}</button>
-        <button onClick={sharing ? stopShare : startShare} className={`rounded-full px-5 py-3 font-bold ${sharing ? 'bg-amber-500' : 'bg-blue-600'}`}>{sharing ? '⏹ Arrêter le partage' : '🖥️ Partager l'écran'}</button>
+        <button onClick={sharing ? stopShare : startShare} className={`rounded-full px-5 py-3 font-bold ${sharing ? 'bg-amber-500' : 'bg-blue-600'}`}>{sharing ? "⏹ Arrêter le partage" : "🖥️ Partager l’écran"}</button>
         <button onClick={end} className="rounded-full px-5 py-3 font-bold bg-red-700">📞 Terminer le cours</button>
       </div>
     </div>
