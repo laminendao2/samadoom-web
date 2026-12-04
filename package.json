@@ -11,6 +11,7 @@
   "dependencies": {
     "@heroicons/react": "^2.2.0",
     "agora-rtc-sdk-ng": "^4.24.10",
+    "agora-token": "^2.0.7",
     "firebase": "^13.1.0",
     "firebase-admin": "^13.10.0",
     "next": "16.4.3",

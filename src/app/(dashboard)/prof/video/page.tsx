@@ -141,7 +141,9 @@ export default function ProfVideoPage() {
       const channelName = genChannelName();
       channelRef.current = channelName;
       const localUid = genUid();
-      await client.join(AGORA_APP_ID, channelName, null, localUid);
+      const tokenRes = await fetch(`/api/agora/token?channel=${channelName}&uid=${localUid}&role=publisher`);
+      const { token: agoraToken } = await tokenRes.json();
+      await client.join(AGORA_APP_ID, channelName, agoraToken, localUid);
 
       let mic: IMicrophoneAudioTrack | null = null;
       let cam: ICameraVideoTrack | null = null;
@@ -195,7 +197,9 @@ export default function ProfVideoPage() {
       screenClientRef.current = sc;
       const sUid = genUid();
       screenUidRef.current = sUid;
-      await sc.join(AGORA_APP_ID, channelRef.current, null, sUid);
+      const scTokenRes = await fetch(`/api/agora/token?channel=${channelRef.current}&uid=${sUid}&role=publisher`);
+      const { token: scToken } = await scTokenRes.json();
+      await sc.join(AGORA_APP_ID, channelRef.current, scToken, sUid);
       await sc.publish(tracks);
       await updateDoc(doc(db, 'videoRooms', uid), { profScreenUid: sUid });
       setSharing(true);
