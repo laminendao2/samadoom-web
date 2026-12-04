@@ -141,8 +141,12 @@ export default function ProfVideoPage() {
       const channelName = genChannelName();
       channelRef.current = channelName;
       const localUid = genUid();
-      const tokenRes = await fetch(`/api/agora/token?channel=${channelName}&uid=${localUid}&role=publisher`);
-      const { token: agoraToken } = await tokenRes.json();
+      let agoraToken: string | null = null;
+      try {
+        const tokenRes = await fetch(`/api/agora/token?channel=${channelName}&uid=${localUid}&role=publisher`);
+        if (tokenRes.ok) { const data = await tokenRes.json(); agoraToken = data.token ?? null; }
+      } catch {}
+      if (!agoraToken) throw new Error('Impossible de récupérer le token vidéo. Redéployez l\'application.');
       await client.join(AGORA_APP_ID, channelName, agoraToken, localUid);
 
       let mic: IMicrophoneAudioTrack | null = null;
@@ -197,8 +201,12 @@ export default function ProfVideoPage() {
       screenClientRef.current = sc;
       const sUid = genUid();
       screenUidRef.current = sUid;
-      const scTokenRes = await fetch(`/api/agora/token?channel=${channelRef.current}&uid=${sUid}&role=publisher`);
-      const { token: scToken } = await scTokenRes.json();
+      let scToken: string | null = null;
+      try {
+        const scTokenRes = await fetch(`/api/agora/token?channel=${channelRef.current}&uid=${sUid}&role=publisher`);
+        if (scTokenRes.ok) { const scData = await scTokenRes.json(); scToken = scData.token ?? null; }
+      } catch {}
+      if (!scToken) throw new Error('Token écran indisponible');
       await sc.join(AGORA_APP_ID, channelRef.current, scToken, sUid);
       await sc.publish(tracks);
       await updateDoc(doc(db, 'videoRooms', uid), { profScreenUid: sUid });
