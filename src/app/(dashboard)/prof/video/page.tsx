@@ -7,7 +7,7 @@
  * (exactement comme le fait l'app mobile).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { doc, setDoc, updateDoc, deleteDoc, getDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, deleteDoc, getDoc, serverTimestamp, collection, query, where, onSnapshot } from 'firebase/firestore';
 import type {
   IAgoraRTCClient, IAgoraRTCRemoteUser, ICameraVideoTrack, IMicrophoneAudioTrack, ILocalVideoTrack, ILocalAudioTrack,
 } from 'agora-rtc-sdk-ng';
@@ -56,6 +56,8 @@ export default function ProfVideoPage() {
   const [sharing, setSharing] = useState(false);
   const [controls, setControls] = useState({ muteAllAudio: false, muteAllVideo: false });
   const [elapsed, setElapsed] = useState(0);
+  const [groupeEleves, setGroupeEleves] = useState<{id:string;name?:string;email?:string}[]>([]);
+  const [groupeCode, setGroupeCode] = useState('');
 
   const AgoraRef = useRef<AgoraNS | null>(null);
   const clientRef = useRef<IAgoraRTCClient | null>(null);
@@ -69,6 +71,19 @@ export default function ProfVideoPage() {
   const screenPreviewRef = useRef<HTMLDivElement>(null);
   const startedRef = useRef<number>(0);
   const liveRef = useRef(false);
+
+  // Charger les élèves de la halaqa pour l'invitation
+  useEffect(() => {
+    if (!uid) return;
+    return onSnapshot(query(collection(db, 'groupes'), where('profUid', '==', uid)), s => {
+      if (s.empty) return;
+      const g = { id: s.docs[0].id, ...s.docs[0].data() } as any;
+      setGroupeCode(g.code || '');
+      return onSnapshot(query(collection(db, 'users'), where('groupeId', '==', g.id)), us => {
+        setGroupeEleves(us.docs.map(d => ({ id: d.id, name: d.data().name, email: d.data().email })));
+      }, () => {});
+    }, () => {});
+  }, [uid]);
 
   // Une salle existe déjà (lancée depuis le téléphone) ?
   const [existing, setExisting] = useState<boolean>(false);
@@ -295,11 +310,28 @@ export default function ProfVideoPage() {
         </div>
         <div>
           <p className="text-xs uppercase font-bold text-white/40 mb-2">Élèves</p>
-          {remotes.length === 0 ? <p className="text-sm text-white/40">En attente des élèves…</p> : (
-            <div className="grid grid-cols-2 lg:grid-cols-1 gap-3">
-              {remotes.map((u, i) => <RemoteTile key={String(u.uid)} user={u} label={`Élève ${i + 1}`} />)}
-            </div>
-          )}
+          {remotes.length === 0
+            ? (
+              <div>
+                <p className="text-sm text-white/40 mb-3">En attente des élèves…</p>
+                {groupeEleves.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-xs text-white/30 mb-1">Halaqa :</p>
+                    {groupeEleves.map(e => (
+                      <div key={e.id} className="flex items-center gap-2 opacity-40">
+                        <span className="w-5 h-5 rounded-full bg-white/10 text-white/60 text-[9px] font-black flex items-center justify-center">{String(e.name||e.email||'?')[0]}</span>
+                        <span className="text-xs">{e.name || e.email}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )
+            : (
+              <div className="grid grid-cols-2 lg:grid-cols-1 gap-3">
+                {remotes.map((u, i) => <RemoteTile key={String(u.uid)} user={u} label={`Élève ${i + 1}`} />)}
+              </div>
+            )}
         </div>
       </div>
 

@@ -1,20 +1,15 @@
 'use client';
-/**
- * Halaqa du professeur depuis l'ordinateur : élèves + dossiers de cours.
- * Mêmes données que l'app (groupes, users.groupeId, dossiers/{id}/ressources, sousGroupes,
- * fichiers Storage dans dossiers/{groupeId}/{type}/…).
- */
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  collection, query, where, orderBy, onSnapshot, doc, getDoc, addDoc, updateDoc, deleteDoc, serverTimestamp,
+  collection, query, where, orderBy, onSnapshot, doc, getDoc, addDoc, updateDoc, deleteDoc, arrayUnion, arrayRemove, serverTimestamp,
 } from 'firebase/firestore';
 import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
 import { db, storage } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { PageHeader, Btn, Field, inputCls, Modal, Notice, Empty, Loading } from '@/components/admin/ui';
 
-type Row = { id: string; [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Row = { id: string; [k: string]: any };
 
 const RESOURCE_TYPES = [
   { type: 'pdf_file', icon: '📑', label: 'PDF (fichier)', upload: 'pdfs', accept: 'application/pdf' },
@@ -48,7 +43,7 @@ export default function ProfHalaqaPage() {
   const [groupe, setGroupe] = useState<Row | null>(null);
   const [loading, setLoading] = useState(true);
   const [eleves, setEleves] = useState<Row[]>([]);
-  const [tab, setTab] = useState<'eleves' | 'dossiers'>('dossiers');
+  const [tab, setTab] = useState<'dossiers' | 'eleves' | 'sousgroupes'>('dossiers');
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {
@@ -58,6 +53,7 @@ export default function ProfHalaqaPage() {
       setLoading(false);
     }, () => setLoading(false));
   }, [uid]);
+
   useEffect(() => {
     if (!groupe?.id) { setEleves([]); return; }
     return onSnapshot(query(collection(db, 'users'), where('groupeId', '==', groupe.id)),
@@ -101,19 +97,19 @@ export default function ProfHalaqaPage() {
   return (
     <div>
       <PageHeader title={groupe.nom || 'Ma halaqa'} icon="🕌" subtitle={`${elevesOnly.length} élève${elevesOnly.length > 1 ? 's' : ''}`} color="from-orange-700 to-orange-500">
-        <span className="bg-white/15 rounded-lg px-3 py-2 text-sm font-bold">Code d’invitation : <span className="tracking-widest">{groupe.code}</span></span>
+        <span className="bg-white/15 rounded-lg px-3 py-2 text-sm font-bold">Code d&apos;invitation : <span className="tracking-widest">{groupe.code}</span></span>
         <Link href="/prof/video" className="bg-white text-orange-700 rounded-xl px-4 py-2.5 text-sm font-bold">🎥 Classe vidéo</Link>
       </PageHeader>
       <div className="max-w-6xl mx-auto px-4 md:px-8 py-6">
-        <div className="flex gap-2 mb-5">
-          {(['dossiers', 'eleves'] as const).map(t => (
+        <div className="flex gap-2 mb-5 flex-wrap">
+          {(['dossiers', 'eleves', 'sousgroupes'] as const).map(t => (
             <button key={t} onClick={() => setTab(t)} className={`rounded-xl px-4 py-2 text-sm font-bold ${tab === t ? 'bg-orange-600 text-white' : 'bg-white border text-gray-700'}`}>
-              {t === 'dossiers' ? '📁 Dossiers & ressources' : '🎓 Élèves'}
+              {t === 'dossiers' ? '📁 Dossiers & ressources' : t === 'eleves' ? '🎓 Élèves' : '👥 Sous-groupes'}
             </button>
           ))}
         </div>
-        {tab === 'eleves' ? (
-          elevesOnly.length === 0 ? <Empty icon="🎓" title="Aucun élève" text={`Donnez le code ${groupe.code} à vos élèves : ils rejoignent depuis l’application.`} /> : (
+        {tab === 'eleves' && (
+          elevesOnly.length === 0 ? <Empty icon="🎓" title="Aucun élève" text={`Donnez le code ${groupe.code} à vos élèves : ils rejoignent depuis l'application.`} /> : (
             <div className="bg-white rounded-2xl border shadow-sm divide-y">
               {elevesOnly.map(e => {
                 const pct = progPercent(e.coranProgress);
@@ -131,13 +127,171 @@ export default function ProfHalaqaPage() {
               })}
             </div>
           )
-        ) : <Dossiers groupeId={groupe.id} uid={uid} />}
+        )}
+        {tab === 'sousgroupes' && <SousGroupes groupeId={groupe.id} uid={uid} eleves={elevesOnly} />}
+        {tab === 'dossiers' && <Dossiers groupeId={groupe.id} uid={uid} eleves={elevesOnly} />}
       </div>
     </div>
   );
 }
 
-function Dossiers({ groupeId, uid }: { groupeId: string; uid: string }) {
+/* ═══════════════════════════════════════════
+   SOUS-GROUPES
+═══════════════════════════════════════════ */
+function SousGroupes({ groupeId, uid, eleves }: { groupeId: string; uid: string; eleves: Row[] }) {
+  const [sousGroupes, setSousGroupes] = useState<Row[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [newOpen, setNewOpen] = useState(false);
+  const [nom, setNom] = useState('');
+  const [selected, setSelected] = useState<Row | null>(null);
+  const [membres, setMembres] = useState<string[]>([]);
+  const [membresOpen, setMembresOpen] = useState(false);
+
+  useEffect(() => onSnapshot(
+    query(collection(db, 'sousGroupes'), where('groupeId', '==', groupeId), where('profUid', '==', uid)),
+    s => { setSousGroupes(s.docs.map(d => ({ id: d.id, ...d.data() }))); setLoading(false); },
+    () => setLoading(false),
+  ), [groupeId, uid]);
+
+  const create = async () => {
+    if (!nom.trim()) return;
+    await addDoc(collection(db, 'sousGroupes'), { groupeId, profUid: uid, nom: nom.trim(), membres: [], createdAt: serverTimestamp() });
+    setNom(''); setNewOpen(false);
+  };
+
+  const remove = async (sg: Row) => {
+    if (!confirm(`Supprimer le sous-groupe « ${sg.nom} » ?`)) return;
+    await deleteDoc(doc(db, 'sousGroupes', sg.id));
+  };
+
+  const openMembres = (sg: Row) => {
+    setSelected(sg); setMembres(sg.membres || []); setMembresOpen(true);
+  };
+
+  const saveMembres = async () => {
+    if (!selected) return;
+    await updateDoc(doc(db, 'sousGroupes', selected.id), { membres });
+    setMembresOpen(false);
+  };
+
+  const toggleMembre = (uid: string) => {
+    setMembres(prev => prev.includes(uid) ? prev.filter(x => x !== uid) : [...prev, uid]);
+  };
+
+  if (loading) return <Loading />;
+
+  return (
+    <div>
+      <div className="flex justify-between items-center mb-4">
+        <p className="text-sm text-gray-500">Les sous-groupes permettent de donner accès à des dossiers spécifiques à certains élèves seulement.</p>
+        <Btn small onClick={() => setNewOpen(true)}>+ Nouveau sous-groupe</Btn>
+      </div>
+
+      {sousGroupes.length === 0 ? (
+        <Empty icon="👥" title="Aucun sous-groupe" text="Créez des sous-groupes pour organiser vos élèves et contrôler l'accès aux dossiers (ex : débutants, avancés, groupe A…)." />
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {sousGroupes.map(sg => {
+            const membresData = eleves.filter(e => (sg.membres || []).includes(e.id));
+            return (
+              <div key={sg.id} className="bg-white rounded-2xl border shadow-sm p-4">
+                <div className="flex justify-between items-start mb-3">
+                  <h3 className="font-black text-gray-900">👥 {sg.nom}</h3>
+                  <button onClick={() => remove(sg)} className="text-red-400 text-xs">🗑️</button>
+                </div>
+                <div className="space-y-1 mb-3 min-h-[40px]">
+                  {membresData.length === 0
+                    ? <p className="text-xs text-gray-400">Aucun élève dans ce groupe</p>
+                    : membresData.map(e => (
+                      <div key={e.id} className="flex items-center gap-2">
+                        <span className="w-5 h-5 rounded-full bg-orange-100 text-orange-700 text-[10px] font-black flex items-center justify-center">{String(e.name||'E')[0]}</span>
+                        <span className="text-xs font-medium truncate">{e.name || e.email}</span>
+                      </div>
+                    ))
+                  }
+                </div>
+                <Btn small variant="secondary" onClick={() => openMembres(sg)}>✏️ Gérer les membres ({(sg.membres||[]).length})</Btn>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <Modal open={newOpen} title="Nouveau sous-groupe" onClose={() => setNewOpen(false)}
+        footer={<><Btn variant="secondary" onClick={() => setNewOpen(false)}>Annuler</Btn><Btn onClick={create} disabled={!nom.trim()}>Créer</Btn></>}>
+        <Field label="Nom du sous-groupe">
+          <input className={inputCls} autoFocus value={nom} onChange={e => setNom(e.target.value)} placeholder="Ex : Avancés, Débutants, Groupe A…" />
+        </Field>
+      </Modal>
+
+      <Modal open={membresOpen} title={`Membres — ${selected?.nom}`} onClose={() => setMembresOpen(false)}
+        footer={<><Btn variant="secondary" onClick={() => setMembresOpen(false)}>Annuler</Btn><Btn onClick={saveMembres}>Enregistrer</Btn></>}>
+        {eleves.length === 0
+          ? <p className="text-sm text-gray-400">Aucun élève dans la halaqa pour le moment.</p>
+          : (
+            <div className="space-y-2">
+              <p className="text-xs text-gray-500 mb-3">Cochez les élèves à inclure dans ce sous-groupe :</p>
+              {eleves.map(e => (
+                <label key={e.id} className="flex items-center gap-3 cursor-pointer p-2 rounded-xl hover:bg-gray-50">
+                  <input type="checkbox" className="w-4 h-4 accent-orange-600" checked={membres.includes(e.id)} onChange={() => toggleMembre(e.id)} />
+                  <span className="w-7 h-7 rounded-full bg-orange-100 text-orange-700 text-xs font-black flex items-center justify-center">{String(e.name||'E')[0]}</span>
+                  <span className="font-medium text-sm">{e.name || e.email}</span>
+                </label>
+              ))}
+            </div>
+          )}
+      </Modal>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════
+   ACCESS PICKER — sous-groupes OU élèves individuels
+═══════════════════════════════════════════ */
+function AccessPicker({ sousGroupes, eleves, value, onChange }: {
+  sousGroupes: Row[]; eleves: Row[]; value: string[]; onChange: (v: string[]) => void;
+}) {
+  const [mode, setMode] = useState<'sousgroupes' | 'individuel'>('sousgroupes');
+
+  if (sousGroupes.length === 0 && eleves.length === 0) {
+    return <p className="text-xs text-gray-400">Visible par tous les élèves de la halaqa.</p>;
+  }
+
+  return (
+    <Field label="Accès" hint="Aucun coché = tous les élèves">
+      {sousGroupes.length > 0 && eleves.length > 0 && (
+        <div className="flex gap-2 mb-2">
+          <button type="button" onClick={() => setMode('sousgroupes')}
+            className={`text-xs px-3 py-1 rounded-full font-semibold border ${mode === 'sousgroupes' ? 'bg-orange-600 text-white border-orange-600' : 'bg-white'}`}>
+            Par sous-groupe
+          </button>
+          <button type="button" onClick={() => setMode('individuel')}
+            className={`text-xs px-3 py-1 rounded-full font-semibold border ${mode === 'individuel' ? 'bg-orange-600 text-white border-orange-600' : 'bg-white'}`}>
+            Par élève
+          </button>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {(mode === 'sousgroupes' ? sousGroupes : eleves).map(item => {
+          const on = value.includes(item.id);
+          const label = mode === 'sousgroupes' ? item.nom : (item.name || item.email || 'Élève');
+          return (
+            <button type="button" key={item.id}
+              onClick={() => onChange(on ? value.filter(x => x !== item.id) : [...value, item.id])}
+              className={`text-xs rounded-full px-3 py-1 font-semibold border ${on ? 'bg-orange-600 text-white border-orange-600' : 'bg-white'}`}>
+              {label}
+            </button>
+          );
+        })}
+      </div>
+    </Field>
+  );
+}
+
+/* ═══════════════════════════════════════════
+   DOSSIERS
+═══════════════════════════════════════════ */
+function Dossiers({ groupeId, uid, eleves }: { groupeId: string; uid: string; eleves: Row[] }) {
   const [dossiers, setDossiers] = useState<Row[]>([]);
   const [sousGroupes, setSousGroupes] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
@@ -150,6 +304,7 @@ function Dossiers({ groupeId, uid }: { groupeId: string; uid: string }) {
     query(collection(db, 'dossiers'), where('groupeId', '==', groupeId), where('profUid', '==', uid), orderBy('createdAt', 'desc')),
     s => { setDossiers(s.docs.map(d => ({ id: d.id, ...d.data() }))); setLoading(false); }, () => setLoading(false),
   ), [groupeId, uid]);
+
   useEffect(() => onSnapshot(
     query(collection(db, 'sousGroupes'), where('groupeId', '==', groupeId), where('profUid', '==', uid)),
     s => setSousGroupes(s.docs.map(d => ({ id: d.id, ...d.data() }))), () => {},
@@ -158,7 +313,10 @@ function Dossiers({ groupeId, uid }: { groupeId: string; uid: string }) {
   const accessLabel = (d: Row) => {
     const ids: string[] = d.accessSousGroupes || [];
     if (!ids.length) return 'Tous les élèves';
-    return ids.map(id => sousGroupes.find(sg => sg.id === id)?.nom).filter(Boolean).join(', ') || 'Sous-groupes spécifiques';
+    // Check if IDs are sous-groupes or élèves
+    const sgNames = ids.map(id => sousGroupes.find(sg => sg.id === id)?.nom).filter(Boolean);
+    const eleveNames = ids.map(id => eleves.find(e => e.id === id)?.name).filter(Boolean);
+    return [...sgNames, ...eleveNames].join(', ') || 'Accès restreint';
   };
 
   const create = async () => {
@@ -181,49 +339,40 @@ function Dossiers({ groupeId, uid }: { groupeId: string; uid: string }) {
           <p className="font-black text-gray-900">Dossiers</p>
           <Btn small onClick={() => setNewOpen(true)}>+ Nouveau</Btn>
         </div>
-        {loading ? <Loading /> : dossiers.length === 0 ? <p className="text-sm text-gray-400">Aucun dossier. Créez-en un pour y déposer vos cours.</p> : (
-          <div className="space-y-2">
-            {dossiers.map(d => (
-              <button key={d.id} onClick={() => setSelected(d)}
-                className={`w-full text-left rounded-xl border p-3 ${current?.id === d.id ? 'bg-orange-50 border-orange-300' : 'bg-white hover:bg-gray-50'}`}>
-                <p className="font-bold">📁 {d.nom}</p>
-                <p className="text-[11px] text-gray-400">{accessLabel(d)}</p>
-              </button>
-            ))}
-          </div>
-        )}
+        {loading ? <Loading /> : dossiers.length === 0
+          ? <p className="text-sm text-gray-400">Aucun dossier. Créez-en un pour y déposer vos cours.</p>
+          : (
+            <div className="space-y-2">
+              {dossiers.map(d => (
+                <button key={d.id} onClick={() => setSelected(d)}
+                  className={`w-full text-left rounded-xl border p-3 ${current?.id === d.id ? 'bg-orange-50 border-orange-300' : 'bg-white hover:bg-gray-50'}`}>
+                  <p className="font-bold">📁 {d.nom}</p>
+                  <p className="text-[11px] text-gray-400">{accessLabel(d)}</p>
+                </button>
+              ))}
+            </div>
+          )}
       </div>
       <div>
-        {current ? <DossierContent dossier={current} groupeId={groupeId} sousGroupes={sousGroupes} onDelete={() => remove(current)} accessLabel={accessLabel(current)} />
-          : <Empty icon="📂" title="Choisissez un dossier" text="Ses ressources s’afficheront ici. Vous pourrez y déposer des PDF, audios, vidéos, images…" />}
+        {current
+          ? <DossierContent dossier={current} groupeId={groupeId} sousGroupes={sousGroupes} eleves={eleves} onDelete={() => remove(current)} accessLabel={accessLabel(current)} />
+          : <Empty icon="📂" title="Choisissez un dossier" text="Ses ressources s'afficheront ici. Vous pourrez y déposer des PDF, audios, vidéos, images…" />}
       </div>
 
       <Modal open={newOpen} title="Nouveau dossier" onClose={() => setNewOpen(false)}
         footer={<><Btn variant="secondary" onClick={() => setNewOpen(false)}>Annuler</Btn><Btn onClick={create} disabled={!nom.trim()}>Créer</Btn></>}>
         <Field label="Nom du dossier"><input className={inputCls} autoFocus value={nom} onChange={e => setNom(e.target.value)} placeholder="Ex : Tajwid — leçon 3" /></Field>
-        <AccessPicker sousGroupes={sousGroupes} value={access} onChange={setAccess} />
+        <AccessPicker sousGroupes={sousGroupes} eleves={eleves} value={access} onChange={setAccess} />
       </Modal>
     </div>
   );
 }
 
-function AccessPicker({ sousGroupes, value, onChange }: { sousGroupes: Row[]; value: string[]; onChange: (v: string[]) => void }) {
-  if (!sousGroupes.length) return <p className="text-xs text-gray-400">Visible par tous les élèves de la halaqa.</p>;
-  return (
-    <Field label="Accès" hint="Aucun coché = tous les élèves">
-      <div className="flex flex-wrap gap-2">
-        {sousGroupes.map(sg => {
-          const on = value.includes(sg.id);
-          return <button type="button" key={sg.id} onClick={() => onChange(on ? value.filter(x => x !== sg.id) : [...value, sg.id])}
-            className={`text-xs rounded-full px-3 py-1 font-semibold border ${on ? 'bg-orange-600 text-white border-orange-600' : 'bg-white'}`}>{sg.nom}</button>;
-        })}
-      </div>
-    </Field>
-  );
-}
-
-function DossierContent({ dossier, groupeId, sousGroupes, onDelete, accessLabel }: {
-  dossier: Row; groupeId: string; sousGroupes: Row[]; onDelete: () => void; accessLabel: string;
+/* ═══════════════════════════════════════════
+   DOSSIER CONTENT
+═══════════════════════════════════════════ */
+function DossierContent({ dossier, groupeId, sousGroupes, eleves, onDelete, accessLabel }: {
+  dossier: Row; groupeId: string; sousGroupes: Row[]; eleves: Row[]; onDelete: () => void; accessLabel: string;
 }) {
   const [items, setItems] = useState<Row[]>([]);
   const [addOpen, setAddOpen] = useState(false);
@@ -310,7 +459,7 @@ function DossierContent({ dossier, groupeId, sousGroupes, onDelete, accessLabel 
           <p className="text-xs text-gray-400">👁️ {accessLabel}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {sousGroupes.length > 0 && <Btn small variant="secondary" onClick={() => { setAccess(dossier.accessSousGroupes || []); setAccessOpen(true); }}>👁️ Accès</Btn>}
+          <Btn small variant="secondary" onClick={() => { setAccess(dossier.accessSousGroupes || []); setAccessOpen(true); }}>👁️ Accès</Btn>
           <Btn small onClick={() => openAdd()}>+ Ajouter</Btn>
           <Btn small variant="ghost" onClick={onDelete}>🗑️</Btn>
         </div>
@@ -371,7 +520,7 @@ function DossierContent({ dossier, groupeId, sousGroupes, onDelete, accessLabel 
 
       <Modal open={accessOpen} title="Qui voit ce dossier ?" onClose={() => setAccessOpen(false)}
         footer={<><Btn variant="secondary" onClick={() => setAccessOpen(false)}>Annuler</Btn><Btn onClick={saveAccess}>Enregistrer</Btn></>}>
-        <AccessPicker sousGroupes={sousGroupes} value={access} onChange={setAccess} />
+        <AccessPicker sousGroupes={sousGroupes} eleves={eleves} value={access} onChange={setAccess} />
       </Modal>
     </div>
   );

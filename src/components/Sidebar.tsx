@@ -26,6 +26,7 @@ const NAV_BY_ROLE: Record<string, { href: string; icon: string; label: string }[
     { href: '/dashboard',  icon: '🏠', label: 'Accueil' },
     { href: '/prof/halaqa', icon: '🕌', label: 'Ma halaqa & cours' },
     { href: '/prof/video', icon: '🎥', label: 'Classe vidéo' },
+    { href: '/prof/agenda', icon: '📅', label: 'Agenda' },
     { href: '/eleves',     icon: '🎓', label: 'Mes élèves' },
     { href: '/cours',      icon: '📚', label: 'Cours' },
     { href: '/coran',      icon: '📖', label: 'Coran' },
