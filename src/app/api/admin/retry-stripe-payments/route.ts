@@ -1,12 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import Stripe from 'stripe';
 import { adminDb } from '@/lib/firebase-admin';
 import { verifyRequestUser } from '@/lib/server-auth';
 import { finalizePaidPayment } from '@/lib/subscription';
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: '2026-10-28.endive',
-});
+import { getStripe } from '@/lib/stripe';
 
 /**
  * POST /api/admin/retry-stripe-payments
@@ -38,7 +35,7 @@ export async function POST(req: NextRequest) {
   for (const doc of snap.docs) {
     const sessionId = doc.id;
     try {
-      const session = await stripe.checkout.sessions.retrieve(sessionId);
+      const session = await getStripe().checkout.sessions.retrieve(sessionId);
 
       if (session.payment_status === 'paid') {
         const outcome = await finalizePaidPayment(session.id, {

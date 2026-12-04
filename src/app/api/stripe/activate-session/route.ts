@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import Stripe from 'stripe';
 import { finalizePaidPayment } from '@/lib/subscription';
 import { verifyRequestUser } from '@/lib/server-auth';
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: '2026-10-28.endive',
-});
+import type Stripe from 'stripe';
+import { getStripe } from '@/lib/stripe';
 
 /**
  * POST /api/stripe/activate-session
@@ -35,7 +33,7 @@ export async function POST(req: NextRequest) {
   // 3. Récupérer la session Stripe pour confirmer le paiement
   let session: Stripe.Checkout.Session;
   try {
-    session = await stripe.checkout.sessions.retrieve(sessionId);
+    session = await getStripe().checkout.sessions.retrieve(sessionId);
   } catch (err) {
     console.error('activate-session: stripe retrieve error', err);
     return NextResponse.json({ error: 'Session Stripe introuvable' }, { status: 404 });
