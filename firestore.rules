@@ -338,6 +338,10 @@ service cloud.firestore {
       allow read: if isAuth();
       allow create, update: if isAuth() && request.resource.data.profUid == request.auth.uid;
       allow delete: if isAuth() && resource.data.profUid == request.auth.uid;
+      // Un élève peut ajouter uniquement sa demande dans waitingRoom (arrayUnion)
+      // ou être retiré de waitingRoom/acceptedEleves par le prof (couvert par la règle prof ci-dessus)
+      allow update: if isAuth() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['waitingRoom']);
     }
     // ── Parrainage & Paiements Stripe ────────────────────────────────────────
     match /referralCodes/{code} {
