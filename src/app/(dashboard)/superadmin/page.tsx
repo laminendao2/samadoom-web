@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useRouter } from 'next/navigation';
 import { getAuth } from 'firebase/auth';
 import Link from 'next/link';
+import SuperAdminMonthlyStats from '@/components/admin/SuperAdminMonthlyStats';
 
 function fmt(n: number) { return Math.round(n).toLocaleString('fr-FR'); }
 
@@ -146,6 +147,7 @@ export default function SuperAdminDashboard() {
   const [recentPayments, setRecentPayments] = useState<Payment[]>([]);
   const [paymentsLoading, setPaymentsLoading] = useState(true);
   const [loading, setLoading] = useState(true);
+  const [allUsers, setAllUsers] = useState<Record<string, unknown>[]>([]);
   const [retryLoading, setRetryLoading] = useState(false);
   const [retryResult, setRetryResult] = useState<{ activated: number; already: number; cancelled: number; total: number } | null>(null);
   const [expireLoading, setExpireLoading] = useState(false);
@@ -265,6 +267,7 @@ export default function SuperAdminDashboard() {
       ]);
       const now = new Date();
       const users = usersSnap.docs.map(d => d.data());
+      setAllUsers(users);
       setStats({
         totalEcoles: ecolesSnap.size,
         totalUsers: users.length,
@@ -342,6 +345,8 @@ export default function SuperAdminDashboard() {
           </div>
 
           {/* ── FINANCES ─────────────────────────────────────────── */}
+          <SuperAdminMonthlyStats allUsers={allUsers} />
+
           {financeStats && (
             <div className="mb-8">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-3">
