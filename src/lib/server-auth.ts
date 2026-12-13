@@ -5,8 +5,10 @@ import { adminAuth, adminDb } from '@/lib/firebase-admin';
 /** Vérifie le Firebase ID token du header Authorization. Retourne null si absent ou invalide. */
 export async function verifyRequestUser(req: NextRequest): Promise<DecodedIdToken | null> {
   const header = req.headers.get('authorization');
-  if (!header?.startsWith('Bearer ')) return null;
-  const idToken = header.slice(7).trim();
+  // Fallback : X-Firebase-Token (si un WAF supprime Authorization)
+  const idToken = header?.startsWith('Bearer ')
+    ? header.slice(7).trim()
+    : (req.headers.get('x-firebase-token') || '').trim();
   if (!idToken) return null;
   try {
     return await adminAuth.verifyIdToken(idToken);

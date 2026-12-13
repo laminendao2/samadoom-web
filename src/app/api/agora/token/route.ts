@@ -43,7 +43,10 @@ export async function GET(req: NextRequest) {
 
   // 1. Identité : Firebase ID token obligatoire
   const caller = await verifyRequestUser(req);
-  if (!caller) return fail(401, 'unauthenticated', 'Connexion requise.');
+  if (!caller) {
+    const sent = !!(req.headers.get('authorization') || req.headers.get('x-firebase-token'));
+    return fail(401, 'unauthenticated', sent ? 'Connexion requise (jeton refusé par le serveur).' : 'Connexion requise (jeton non reçu par le serveur).');
+  }
 
   const userSnap = await adminDb.collection('users').doc(caller.uid).get();
   if (!userSnap.exists) return fail(403, 'no_profile', 'Profil introuvable.');
