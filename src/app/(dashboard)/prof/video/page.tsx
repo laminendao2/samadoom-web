@@ -14,8 +14,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { doc, setDoc, updateDoc, deleteDoc, getDoc, serverTimestamp, collection, query, where, onSnapshot, arrayUnion } from 'firebase/firestore';
 import type {
   IAgoraRTCClient, IAgoraRTCRemoteUser, ICameraVideoTrack, IMicrophoneAudioTrack, ILocalVideoTrack, ILocalAudioTrack,
+  IRemoteVideoTrack,
 } from 'agora-rtc-sdk-ng';
-import { db } from '@/lib/firebase';
+import { db, auth } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { AGORA_APP_ID } from '@/lib/agora';
 import { PageHeader, Btn, Field, inputCls, Notice } from '@/components/admin/ui';
@@ -28,19 +29,40 @@ const genChannelName = () => {
 };
 const genUid = () => Math.floor(Math.random() * 2000000000) + 1;
 
+const TOKEN_ERRORS: Record<string, string> = {
+  subscription_required: 'Un abonnement actif est nécessaire pour démarrer un cours vidéo.',
+  unauthenticated: 'Session expirée : reconnectez-vous puis réessayez.',
+  forbidden: "Seul un professeur peut démarrer un cours.",
+};
+async function fetchProfToken(channel: string, uid: number): Promise<string> {
+  const idToken = await auth.currentUser?.getIdToken();
+  if (!idToken) throw new Error(TOKEN_ERRORS.unauthenticated);
+  const res = await fetch(`/api/agora/token?channel=${channel}&uid=${uid}&as=prof`, {
+    headers: { Authorization: `Bearer ${idToken}` },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.token) {
+    const code = String(data?.code || '');
+    throw new Error(TOKEN_ERRORS[code] || data?.error || `Impossible de récupérer le token vidéo (${res.status}).`);
+  }
+  return data.token as string;
+}
+
 type AgoraNS = typeof import('agora-rtc-sdk-ng').default;
 
-function RemoteTile({ user, label }: { user: IAgoraRTCRemoteUser; label: string }) {
+function RemoteTile({ videoTrack, hasAudio, label }: { videoTrack?: IRemoteVideoTrack; hasAudio: boolean; label: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (ref.current && user.videoTrack) user.videoTrack.play(ref.current);
-    return () => { try { user.videoTrack?.stop(); } catch {} };
-  }, [user, user.videoTrack]);
+    if (ref.current && videoTrack) {
+      videoTrack.play(ref.current);
+    }
+    return () => { try { videoTrack?.stop(); } catch {} };
+  }, [videoTrack]);
   return (
     <div className="relative bg-gray-800 rounded-xl overflow-hidden aspect-video">
       <div ref={ref} className="absolute inset-0" />
-      {!user.videoTrack && <div className="absolute inset-0 flex items-center justify-center text-4xl">👤</div>}
-      <span className="absolute bottom-1 left-1 text-[11px] bg-black/50 text-white rounded px-1.5">{label}{user.audioTrack ? '' : ' 🔇'}</span>
+      {!videoTrack && <div className="absolute inset-0 flex items-center justify-center text-4xl">👤</div>}
+      <span className="absolute bottom-1 left-1 text-[11px] bg-black/50 text-white rounded px-1.5">{label}{hasAudio ? '' : ' 🔇'}</span>
     </div>
   );
 }
@@ -55,6 +77,8 @@ export default function ProfVideoPage() {
   const [phase, setPhase] = useState<'lobby' | 'joining' | 'live'>('lobby');
   const [error, setError] = useState('');
   const [remotes, setRemotes] = useState<IAgoraRTCRemoteUser[]>([]);
+  const [remoteVideoTracks, setRemoteVideoTracks] = useState<Map<number, IRemoteVideoTrack>>(new Map());
+  const [remoteHasAudio, setRemoteHasAudio] = useState<Set<number>>(new Set());
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
   const [sharing, setSharing] = useState(false);
@@ -139,6 +163,8 @@ export default function ProfVideoPage() {
     if (c) { try { c.removeAllListeners(); await c.leave(); } catch {} }
     if (removeRoom && uid) { try { await deleteDoc(doc(db, 'videoRooms', uid)); } catch {} }
     setRemotes([]);
+    setRemoteVideoTracks(new Map());
+    setRemoteHasAudio(new Set());
   }, [stopShare, uid]);
 
   // Fermer l'onglet = fin du cours
@@ -185,22 +211,35 @@ export default function ProfVideoPage() {
       client.on('user-published', async (u, mediaType) => {
         if (u.uid === screenUidRef.current) return;
         await client.subscribe(u, mediaType);
-        if (mediaType === 'audio') u.audioTrack?.play();
+        if (mediaType === 'audio') {
+          u.audioTrack?.play();
+          setRemoteHasAudio(prev => new Set(prev).add(u.uid as number));
+        }
+        if (mediaType === 'video' && u.videoTrack) {
+          setRemoteVideoTracks(prev => new Map(prev).set(u.uid as number, u.videoTrack!));
+        }
         refreshRemotes();
       });
-      client.on('user-unpublished', refreshRemotes);
+      client.on('user-unpublished', (u, mediaType) => {
+        if (mediaType === 'video') {
+          setRemoteVideoTracks(prev => { const m = new Map(prev); m.delete(u.uid as number); return m; });
+        }
+        if (mediaType === 'audio') {
+          setRemoteHasAudio(prev => { const s = new Set(prev); s.delete(u.uid as number); return s; });
+        }
+        refreshRemotes();
+      });
       client.on('user-joined', refreshRemotes);
-      client.on('user-left', refreshRemotes);
+      client.on('user-left', (u) => {
+        setRemoteVideoTracks(prev => { const m = new Map(prev); m.delete(u.uid as number); return m; });
+        setRemoteHasAudio(prev => { const s = new Set(prev); s.delete(u.uid as number); return s; });
+        refreshRemotes();
+      });
 
       const channelName = genChannelName();
       channelRef.current = channelName;
       const localUid = genUid();
-      let agoraToken: string | null = null;
-      try {
-        const tokenRes = await fetch(`/api/agora/token?channel=${channelName}&uid=${localUid}&role=publisher`);
-        if (tokenRes.ok) { const data = await tokenRes.json(); agoraToken = data.token ?? null; }
-      } catch {}
-      if (!agoraToken) throw new Error('Impossible de récupérer le token vidéo. Redéployez l\'application.');
+      const agoraToken = await fetchProfToken(channelName, localUid);
       await client.join(AGORA_APP_ID, channelName, agoraToken, localUid);
 
       let mic: IMicrophoneAudioTrack | null = null;
@@ -257,12 +296,7 @@ export default function ProfVideoPage() {
       screenClientRef.current = sc;
       const sUid = genUid();
       screenUidRef.current = sUid;
-      let scToken: string | null = null;
-      try {
-        const scTokenRes = await fetch(`/api/agora/token?channel=${channelRef.current}&uid=${sUid}&role=publisher`);
-        if (scTokenRes.ok) { const scData = await scTokenRes.json(); scToken = scData.token ?? null; }
-      } catch {}
-      if (!scToken) throw new Error('Token écran indisponible');
+      const scToken = await fetchProfToken(channelRef.current, sUid);
       await sc.join(AGORA_APP_ID, channelRef.current, scToken, sUid);
       await sc.publish(tracks);
       await updateDoc(doc(db, 'videoRooms', uid), { profScreenUid: sUid });
@@ -405,7 +439,14 @@ export default function ProfVideoPage() {
               )
               : (
                 <div className="grid grid-cols-2 lg:grid-cols-1 gap-3">
-                  {remotes.map((u, i) => <RemoteTile key={String(u.uid)} user={u} label={`Élève ${i + 1}`} />)}
+                  {remotes.map((u, i) => (
+                    <RemoteTile
+                      key={String(u.uid)}
+                      videoTrack={remoteVideoTracks.get(u.uid as number)}
+                      hasAudio={remoteHasAudio.has(u.uid as number)}
+                      label={`Élève ${i + 1}`}
+                    />
+                  ))}
                 </div>
               )}
           </div>
