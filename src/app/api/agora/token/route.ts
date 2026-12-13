@@ -7,7 +7,6 @@ import { verifyRequestUser } from '@/lib/server-auth';
 // ⚠️ Route appelée par le mobile avec un header Authorization : sans cette région,
 // le WAF Cloudflare supprime le header (voir CLAUDE.md).
 export const preferredRegion = 'cdg1';
-export const dynamic = 'force-dynamic';
 
 const APP_ID = process.env.AGORA_APP_ID ?? 'fa1b8525b15f4ab7a48ba7899898fc22';
 const APP_CERTIFICATE = process.env.AGORA_APP_CERTIFICATE ?? '';
