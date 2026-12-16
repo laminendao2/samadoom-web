@@ -297,10 +297,15 @@ function AbonnementContent() {
       <h1 style={{ fontSize: 26, fontWeight: 900, color: '#111827', marginBottom: 8 }}>Abonnement Pro</h1>
       <p style={{ color: '#6b7280', marginBottom: 32 }}>Débloquez tout le contenu islamique pour vous et votre famille.</p>
 
-      {cancelSuccess && (
-        <div style={{ marginBottom: 24, padding: 16, background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 16 }}>
-          <p style={{ fontWeight: 700, color: '#dc2626', margin: 0 }}>✅ Abonnement annulé</p>
-          <p style={{ fontSize: 13, color: '#b91c1c', margin: '4px 0 0' }}>Votre accès Pro a été révoqué. Rechargez la page pour voir les changements.</p>
+      {(cancelSuccess || (profile?.isPro && profile?.cancelAtPeriodEnd)) && (
+        <div style={{ marginBottom: 24, padding: 16, background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 16 }}>
+          <p style={{ fontWeight: 700, color: '#92400e', margin: 0 }}>✅ Annulation programmée</p>
+          <p style={{ fontSize: 13, color: '#92400e', margin: '4px 0 0' }}>
+            Votre abonnement ne sera pas renouvelé. Vous gardez votre accès Pro
+            {profile?.planExpiresAt
+              ? <> jusqu'au <strong>{new Date(profile.planExpiresAt).toLocaleDateString('fr-FR')}</strong>, date de fin de la période déjà payée.</>
+              : <> jusqu'à la fin de la période déjà payée.</>}
+          </p>
         </div>
       )}
 
@@ -337,7 +342,7 @@ function AbonnementContent() {
               🔄 Prolonger mon abonnement
             </button>
           )}
-          {!cancelConfirm ? (
+          {profile?.cancelAtPeriodEnd ? null : !cancelConfirm ? (
             <button
               onClick={() => setCancelConfirm(true)}
               style={{
@@ -355,7 +360,7 @@ function AbonnementContent() {
           ) : (
             <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 12, padding: 14 }}>
               <p style={{ fontSize: 14, color: '#7f1d1d', fontWeight: 600, margin: '0 0 12px' }}>
-                ⚠️ Êtes-vous sûr ? Votre accès Pro sera immédiatement révoqué.
+                Êtes-vous sûr ? L'abonnement ne sera pas renouvelé. Vous gardez votre accès Pro jusqu'à la fin de la période déjà payée.
               </p>
               <div style={{ display: 'flex', gap: 10 }}>
                 <button
