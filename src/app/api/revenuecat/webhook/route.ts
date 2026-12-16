@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Timestamp } from 'firebase-admin/firestore';
+import { Timestamp, FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 
 /**
@@ -139,6 +139,11 @@ export async function POST(req: NextRequest) {
       subscriptionEnd: Timestamp.fromDate(expiresAt),
       planExpiresAt: expiresAt.toISOString(),
       plan: event.product_id?.includes('annuel') ? 'annuel' : 'mensuel',
+      // Premium = produits store historiques « islam_* » ; les produits « pro_* » ne donnent pas le Premium.
+      // Un achat Pro ne retire le Premium que si celui-ci n'est plus en cours.
+      tier: event.product_id?.includes('islam_')
+        ? 'premium'
+        : (existing?.tier === 'premium' && existingEnd && existingEnd > now ? 'premium' : FieldValue.delete()),
       lastPaymentProvider: event.store === 'PLAY_STORE' ? 'google_play' : 'apple',
       planActivatedAt: event.purchased_at_ms
         ? new Date(event.purchased_at_ms).toISOString()
@@ -166,6 +171,7 @@ export async function POST(req: NextRequest) {
       isPro: false,
       subscriptionEnd: null,
       planExpiresAt: null,
+      tier: FieldValue.delete(),
     }, { merge: true });
 
     console.log(`RevenueCat ${event.type} : ${uid} expiré`);
