@@ -22,6 +22,7 @@ export interface UserProfile {
   planExpiresAt?: string | null;
   planCancelledAt?: string | null;
   cancelAtPeriodEnd?: boolean;
+  tier?: 'premium' | null;
   savedReferralCode?: string | null;
   phone?: string | null;
   phoneCountry?: string | null;
@@ -106,6 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               planExpiresAt: data.planExpiresAt || null,
               planCancelledAt: data.planCancelledAt || null,
               cancelAtPeriodEnd: data.cancelAtPeriodEnd || false,
+              tier: isPro && data.tier === 'premium' ? 'premium' : null,
               savedReferralCode: data.savedReferralCode || null,
               phone: data.phone || null,
               phoneCountry: data.phoneCountry || '+221',

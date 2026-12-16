@@ -16,6 +16,7 @@ interface Plan {
   badge?: string;
   features: string[];
   highlight: boolean;
+  premium?: boolean; // niveau Premium (cours privés vidéo)
 }
 
 // Les montants FCFA doivent rester alignés avec src/lib/plans.ts (facturation serveur)
@@ -33,7 +34,6 @@ const BASE_PLANS: Plan[] = [
     id: 'semaine',
     name: 'Hebdomadaire',
     price: 500,
-    launch: true,
     stripeEnabled: true, // équivalent FCFA → EUR calculé dynamiquement
     currency: 'FCFA',
     period: '/semaine',
@@ -44,8 +44,6 @@ const BASE_PLANS: Plan[] = [
     id: 'mensuel',
     name: 'Mensuel',
     price: 1500,
-    regularPrice: 3000,
-    launch: true,
     stripeEnabled: true,
     currency: 'FCFA',
     period: '/mois',
@@ -56,8 +54,6 @@ const BASE_PLANS: Plan[] = [
     id: 'annuel',
     name: 'Annuel',
     price: 15000,
-    regularPrice: 24000,
-    launch: true,
     stripeEnabled: true,
     currency: 'FCFA',
     period: '/an',
@@ -66,7 +62,38 @@ const BASE_PLANS: Plan[] = [
   },
 ];
 
-const PLAN_LABELS: Record<string, string> = { semaine: 'Hebdomadaire', mensuel: 'Mensuel', annuel: 'Annuel' };
+// Premium (Pro + cours privés vidéo). Montants alignés avec src/lib/plans.ts (premium_*).
+const PREMIUM_PLANS: Plan[] = [
+  {
+    id: 'premium_mensuel',
+    name: 'Premium Mensuel',
+    price: 3000,
+    stripeEnabled: true,
+    currency: 'FCFA',
+    period: '/mois',
+    features: ['Tout le plan Pro', 'Cours privés en vidéo avec un professeur', 'Suivi personnalisé de votre progression'],
+    highlight: false,
+    premium: true,
+  },
+  {
+    id: 'premium_annuel',
+    name: 'Premium Annuel',
+    price: 24000,
+    stripeEnabled: true,
+    currency: 'FCFA',
+    period: '/an',
+    features: ['Tout le plan Pro', 'Cours privés en vidéo avec un professeur', 'Accès famille (2 enfants)'],
+    highlight: false,
+    premium: true,
+  },
+];
+// Interrupteur : tant que l'app mobile ne réserve pas les cours privés au Premium, on ne vend pas le Premium.
+const PREMIUM_ENABLED = process.env.NEXT_PUBLIC_PREMIUM_ENABLED === 'true';
+
+const PLAN_LABELS: Record<string, string> = {
+  semaine: 'Hebdomadaire', mensuel: 'Mensuel', annuel: 'Annuel',
+  premium_mensuel: 'Premium Mensuel', premium_annuel: 'Premium Annuel',
+};
 
 interface ReferralInfo {
   valid: boolean;
@@ -292,6 +319,123 @@ function AbonnementContent() {
     }
   };
 
+  const renderPlanGrid = (plans: Plan[]) => (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 20, marginBottom: 32 }}>
+        {plans.map(plan => {
+          const discountedPrice = getDiscountedPrice(plan.price);
+          const hasDiscount = referralInfo?.valid && discountedPrice < plan.price;
+          const struckPrice = plan.regularPrice && plan.regularPrice > discountedPrice
+            ? plan.regularPrice
+            : hasDiscount ? plan.price : null;
+          const topBadge = hasDiscount
+            ? `🎁 -${referralInfo!.discountPercent}% parrainage`
+            : plan.premium ? '👑 Premium' : plan.badge;
+          const GOLD = '#b8860b';
+          const canBuy = !plan.premium || PREMIUM_ENABLED;
+          const accent = hasDiscount;
+
+          return (
+            <div key={plan.id} style={{
+              position: 'relative',
+              borderRadius: 20,
+              padding: 24,
+              border: plan.premium ? `2px solid ${GOLD}` : plan.highlight ? '2px solid #166534' : '2px solid #e5e7eb',
+              boxShadow: plan.premium ? '0 8px 24px rgba(184,134,11,0.18)' : plan.highlight ? '0 8px 24px rgba(22,101,52,0.12)' : '0 2px 8px rgba(0,0,0,0.05)',
+              background: plan.premium ? 'linear-gradient(180deg,#fffdf5,#fff8e1)' : 'white',
+            }}>
+              {topBadge && (
+                <div style={{
+                  position: 'absolute', top: -14, left: '50%', transform: 'translateX(-50%)',
+                  background: accent ? '#dc2626' : plan.premium ? GOLD : '#166534', color: 'white', fontSize: 11, fontWeight: 700,
+                  padding: '4px 16px', borderRadius: 999, whiteSpace: 'nowrap',
+                }}>
+                  {topBadge}
+                </div>
+              )}
+
+              <h3 style={{ fontSize: 20, fontWeight: 900, color: '#111827', marginBottom: 12 }}>{plan.name}</h3>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 6, marginBottom: 4 }}>
+                {struckPrice && (
+                  <span style={{ fontSize: 20, color: '#9ca3af', textDecoration: 'line-through' }}>
+                    {struckPrice.toLocaleString('fr-FR')}
+                  </span>
+                )}
+                <span style={{ fontSize: 36, fontWeight: 900, color: accent ? '#dc2626' : '#111827' }}>
+                  {discountedPrice.toLocaleString('fr-FR')}
+                </span>
+                <span style={{ color: '#6b7280', fontSize: 14, whiteSpace: 'nowrap' }}>{plan.currency}{plan.period}</span>
+              </div>
+
+              <ul style={{ listStyle: 'none', padding: 0, margin: '16px 0 20px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {plan.features.map(f => (
+                  <li key={f} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: '#374151' }}>
+                    <span style={{ color: plan.premium ? GOLD : '#16a34a', fontWeight: 700 }}>✓</span> {f}
+                  </li>
+                ))}
+              </ul>
+
+
+              {!canBuy && (
+                <div style={{ width: '100%', padding: '12px 0', borderRadius: 12, background: '#f3e8c8', color: GOLD, fontWeight: 700, fontSize: 14, textAlign: 'center' }}>
+                  ⏳ Bientôt disponible
+                </div>
+              )}
+
+              {/* Bouton Mobile Money — affiché selon config Firestore */}
+              {canBuy && showPaydunya && (
+              <button
+                disabled={PAYDUNYA_DOWN || loading === plan.id}
+                onClick={() => !PAYDUNYA_DOWN && handleBictorys(plan.id)}
+                title={PAYDUNYA_DOWN ? 'Service temporairement indisponible' : undefined}
+                style={{
+                  width: '100%',
+                  padding: '12px 0',
+                  borderRadius: 12,
+                  background: PAYDUNYA_DOWN ? '#9ca3af' : plan.premium ? GOLD : '#166534',
+                  color: 'white',
+                  fontWeight: 700,
+                  fontSize: 14,
+                  border: 'none',
+                  cursor: PAYDUNYA_DOWN || loading === plan.id ? 'not-allowed' : 'pointer',
+                  opacity: loading === plan.id ? 0.7 : 1,
+                  marginBottom: 8,
+                  position: 'relative' as const,
+                }}>
+                {loading === plan.id ? 'Redirection…'
+                  : PAYDUNYA_DOWN ? '🚧 Mobile Money — indisponible temporairement'
+                  : '🌍 Mobile Money (Orange, Wave…)'}
+              </button>
+              )}
+
+              {/* Bouton Stripe — prix = équivalent FCFA converti en EUR, réduction parrainage incluse */}
+              {canBuy && plan.stripeEnabled && (
+                <button
+                  disabled={loading === `stripe-${plan.id}`}
+                  onClick={() => handleStripe(plan.id)}
+                  style={{
+                    width: '100%',
+                    padding: '12px 0',
+                    borderRadius: 12,
+                    background: '#1a1a2e',
+                    color: 'white',
+                    fontWeight: 700,
+                    fontSize: 14,
+                    border: 'none',
+                    cursor: loading === `stripe-${plan.id}` ? 'not-allowed' : 'pointer',
+                    opacity: loading === `stripe-${plan.id}` ? 0.7 : 1,
+                  }}>
+                  {loading === `stripe-${plan.id}`
+                    ? 'Redirection…'
+                    : `💳 Carte bancaire internationale (${fcfaToEurLabel(getDiscountedPrice(plan.price))})`}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+  );
+
   return (
     <div style={{ padding: '32px 24px', maxWidth: 860, margin: '0 auto' }}>
       <h1 style={{ fontSize: 26, fontWeight: 900, color: '#111827', marginBottom: 8 }}>Abonnement Pro</h1>
@@ -314,7 +458,7 @@ function AbonnementContent() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
             <span style={{ fontSize: 28 }}>⭐</span>
             <div>
-              <p style={{ fontWeight: 700, color: '#166534', margin: 0 }}>Vous avez le Plan Pro !</p>
+              <p style={{ fontWeight: 700, color: '#166534', margin: 0 }}>{profile.tier === 'premium' ? '👑 Vous avez le Plan Premium !' : 'Vous avez le Plan Pro !'}</p>
               <p style={{ fontSize: 13, color: '#15803d', margin: '2px 0 0' }}>
                 Plan : <strong>{(profile.plan && PLAN_LABELS[profile.plan]) || profile.plan}</strong>
                 {profile.planExpiresAt && (
@@ -493,118 +637,15 @@ function AbonnementContent() {
         </div>
       )}
 
-      {/* Plans */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 20, marginBottom: 32 }}>
-        {BASE_PLANS.map(plan => {
-          const discountedPrice = getDiscountedPrice(plan.price);
-          const hasDiscount = referralInfo?.valid && discountedPrice < plan.price;
-          const struckPrice = plan.regularPrice && plan.regularPrice > discountedPrice
-            ? plan.regularPrice
-            : hasDiscount ? plan.price : null;
-          const topBadge = hasDiscount
-            ? `🎁 -${referralInfo!.discountPercent}% parrainage`
-            : plan.launch ? '🚀 Prix de lancement' : plan.badge;
-          const accent = hasDiscount || plan.launch;
+      {/* Plans Pro */}
+      <h2 style={{ fontSize: 18, fontWeight: 800, color: '#166534', margin: '0 0 6px' }}>⭐ Pro</h2>
+      <p style={{ fontSize: 13, color: '#6b7280', margin: '0 0 20px' }}>Tout le contenu islamique, cours et suivi des progrès.</p>
+      {renderPlanGrid(BASE_PLANS)}
 
-          return (
-            <div key={plan.id} style={{
-              position: 'relative',
-              background: 'white',
-              borderRadius: 20,
-              padding: 24,
-              border: plan.highlight ? '2px solid #166534' : '2px solid #e5e7eb',
-              boxShadow: plan.highlight ? '0 8px 24px rgba(22,101,52,0.12)' : '0 2px 8px rgba(0,0,0,0.05)',
-            }}>
-              {topBadge && (
-                <div style={{
-                  position: 'absolute', top: -14, left: '50%', transform: 'translateX(-50%)',
-                  background: accent ? '#dc2626' : '#166534', color: 'white', fontSize: 11, fontWeight: 700,
-                  padding: '4px 16px', borderRadius: 999, whiteSpace: 'nowrap',
-                }}>
-                  {topBadge}
-                </div>
-              )}
-
-              <h3 style={{ fontSize: 20, fontWeight: 900, color: '#111827', marginBottom: 12 }}>{plan.name}</h3>
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 6, marginBottom: 4 }}>
-                {struckPrice && (
-                  <span style={{ fontSize: 20, color: '#9ca3af', textDecoration: 'line-through' }}>
-                    {struckPrice.toLocaleString('fr-FR')}
-                  </span>
-                )}
-                <span style={{ fontSize: 36, fontWeight: 900, color: accent ? '#dc2626' : '#111827' }}>
-                  {discountedPrice.toLocaleString('fr-FR')}
-                </span>
-                <span style={{ color: '#6b7280', fontSize: 14, whiteSpace: 'nowrap' }}>{plan.currency}{plan.period}</span>
-              </div>
-              {plan.launch && (
-                <p style={{ fontSize: 12, color: '#b91c1c', fontWeight: 600, margin: '4px 0 0' }}>
-                  Prix de lancement
-                </p>
-              )}
-
-              <ul style={{ listStyle: 'none', padding: 0, margin: '16px 0 20px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {plan.features.map(f => (
-                  <li key={f} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: '#374151' }}>
-                    <span style={{ color: '#16a34a', fontWeight: 700 }}>✓</span> {f}
-                  </li>
-                ))}
-              </ul>
-
-
-              {/* Bouton Mobile Money — affiché selon config Firestore */}
-              {showPaydunya && (
-              <button
-                disabled={PAYDUNYA_DOWN || loading === plan.id}
-                onClick={() => !PAYDUNYA_DOWN && handleBictorys(plan.id)}
-                title={PAYDUNYA_DOWN ? 'Service temporairement indisponible' : undefined}
-                style={{
-                  width: '100%',
-                  padding: '12px 0',
-                  borderRadius: 12,
-                  background: PAYDUNYA_DOWN ? '#9ca3af' : '#166534',
-                  color: 'white',
-                  fontWeight: 700,
-                  fontSize: 14,
-                  border: 'none',
-                  cursor: PAYDUNYA_DOWN || loading === plan.id ? 'not-allowed' : 'pointer',
-                  opacity: loading === plan.id ? 0.7 : 1,
-                  marginBottom: 8,
-                  position: 'relative' as const,
-                }}>
-                {loading === plan.id ? 'Redirection…'
-                  : PAYDUNYA_DOWN ? '🚧 Mobile Money — indisponible temporairement'
-                  : '🌍 Mobile Money (Orange, Wave…)'}
-              </button>
-              )}
-
-              {/* Bouton Stripe — prix = équivalent FCFA converti en EUR, réduction parrainage incluse */}
-              {plan.stripeEnabled && (
-                <button
-                  disabled={loading === `stripe-${plan.id}`}
-                  onClick={() => handleStripe(plan.id)}
-                  style={{
-                    width: '100%',
-                    padding: '12px 0',
-                    borderRadius: 12,
-                    background: '#1a1a2e',
-                    color: 'white',
-                    fontWeight: 700,
-                    fontSize: 14,
-                    border: 'none',
-                    cursor: loading === `stripe-${plan.id}` ? 'not-allowed' : 'pointer',
-                    opacity: loading === `stripe-${plan.id}` ? 0.7 : 1,
-                  }}>
-                  {loading === `stripe-${plan.id}`
-                    ? 'Redirection…'
-                    : `💳 Carte bancaire internationale (${fcfaToEurLabel(getDiscountedPrice(plan.price))})`}
-                </button>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      {/* Plans Premium */}
+      <h2 style={{ fontSize: 18, fontWeight: 800, color: '#b8860b', margin: '8px 0 6px' }}>👑 Premium</h2>
+      <p style={{ fontSize: 13, color: '#6b7280', margin: '0 0 20px' }}>Tout le Pro, plus des cours privés en vidéo avec un professeur.</p>
+      {renderPlanGrid(PREMIUM_PLANS)}
       </div>
       )}
 
@@ -663,7 +704,7 @@ function AbonnementContent() {
           ))}
         </div>
         <p style={{ fontSize: 11, color: '#94a3b8', marginTop: 12 }}>
-          Hebdomadaire : €0.76 · Mensuel : €2.29 · Annuel : €22.87 — équivalent FCFA au taux fixe CFA. Réduction parrainage applicable. Paiement 100% sécurisé via Stripe.
+          Pro — Hebdomadaire : €0.76 · Mensuel : €2.29 · Annuel : €22.87 · Premium — Mensuel : €4.57 · Annuel : €36.59 — équivalent FCFA au taux fixe CFA. Réduction parrainage applicable. Paiement 100% sécurisé via Stripe.
         </p>
       </div>
 

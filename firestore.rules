@@ -20,7 +20,7 @@ service cloud.firestore {
     // Seuls le serveur (Admin SDK : webhooks de paiement) et le SuperAdmin les écrivent.
     function protectedUserKeys() {
       return ['isPro', 'subscriptionEnd', 'plan', 'planExpiresAt', 'planActivatedAt',
-              'isAdmin', 'lastPaymentToken', 'lastPaymentProvider'];
+              'isAdmin', 'lastPaymentToken', 'lastPaymentProvider', 'tier'];
     }
     function claimsSuperAdmin(d) {
       return ('role' in d && (d.role == 'superadmin' || (d.role is list && 'superadmin' in d.role)))
@@ -36,7 +36,8 @@ service cloud.firestore {
         && d.get('planExpiresAt', null) == null
         && d.get('planActivatedAt', null) == null
         && d.get('lastPaymentToken', null) == null
-        && d.get('lastPaymentProvider', null) == null;
+        && d.get('lastPaymentProvider', null) == null
+        && d.get('tier', null) == null;
     }
     function keepsProtectedUserKeys() {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(protectedUserKeys())

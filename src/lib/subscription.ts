@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'crypto';
-import { Timestamp } from 'firebase-admin/firestore';
+import { Timestamp, FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
-import { computePlanExpiry } from '@/lib/plans';
+import { computePlanExpiry, planTier } from '@/lib/plans';
 import { stripeCentsToXof } from '@/lib/fx';
 
 /** Taux de commission par niveau (web uniquement — PayDunya / Stripe) */
@@ -266,6 +266,13 @@ export async function finalizePaidPayment(
       lastPaymentProvider: payment.provider ?? 'paydunya',
       cancelAtPeriodEnd: false,
     };
+    // Niveau Premium (cours privés) : posé par un plan premium_*. Un paiement Pro ne le conserve
+    // que si l'accès Premium est encore en cours ; sinon il est retiré (pas de Premium périmé).
+    if (planTier(payment.plan) === 'premium') {
+      userUpdate.tier = 'premium';
+    } else if (!(userSnap.data()?.tier === 'premium' && accessEnd && accessEnd > now)) {
+      userUpdate.tier = FieldValue.delete();
+    }
     const existingSavedCode = userSnap.data()?.savedReferralCode as string | undefined;
     if (payment.referralCode && !existingSavedCode) userUpdate.savedReferralCode = payment.referralCode;
     tx.set(userRef, userUpdate, { merge: true });

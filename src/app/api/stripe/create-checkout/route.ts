@@ -26,6 +26,16 @@ const STRIPE_PRICES: Record<string, number> = {
   semaine: 76,    // 500 FCFA   → €0.76
   mensuel: 229,   // 1 500 FCFA → €2.29
   annuel:  2287,  // 15 000 FCFA → €22.87
+  premium_mensuel: 457,   // 3 000 FCFA → €4.57
+  premium_annuel:  3659,  // 24 000 FCFA → €36.59
+};
+
+const PLAN_NAMES: Record<string, string> = {
+  semaine: 'Hebdomadaire',
+  mensuel: 'Mensuel',
+  annuel: 'Annuel',
+  premium_mensuel: 'Premium Mensuel',
+  premium_annuel: 'Premium Annuel',
 };
 
 const REFERRAL_DISCOUNT = 0.05; // 5%
@@ -89,7 +99,7 @@ export async function POST(req: NextRequest) {
             currency: 'eur',
             unit_amount: finalAmount,
             product_data: {
-              name: `Sama Doom — Plan ${plan === 'mensuel' ? 'Mensuel' : plan === 'semaine' ? 'Hebdomadaire' : 'Annuel'}`,
+              name: `Sama Doom — Plan ${PLAN_NAMES[plan] ?? 'Annuel'}`,
               description: discountApplied
                 ? `Accès Pro Sama Doom (-5% parrainage code ${referralCode})`
                 : 'Accès complet à tout le contenu islamique',
