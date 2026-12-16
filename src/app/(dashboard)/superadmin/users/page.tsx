@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { collection, getDocs, doc, updateDoc, Timestamp } from 'firebase/firestore';
+import { collection, getDocs, doc, updateDoc, Timestamp, deleteField } from 'firebase/firestore';
 import { db, auth } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { useRouter } from 'next/navigation';
@@ -67,6 +67,7 @@ export default function SuperAdminUsersPage() {
   const [sortBy, setSortBy] = useState('expiry-asc');
   const [modal, setModal] = useState<{ user: UserRow; mode: ModalMode } | null>(null);
   const [grantDate, setGrantDate] = useState('');
+  const [grantPremium, setGrantPremium] = useState(false); // abonnement offert : Pro (défaut) ou Premium
   const [editRoles, setEditRoles] = useState<string[]>([]);
   const [editMainRole, setEditMainRole] = useState('');
   const [saving, setSaving] = useState(false);
@@ -184,8 +185,8 @@ export default function SuperAdminUsersPage() {
     setSaving(true);
     const end = new Date(grantDate);
     end.setHours(23, 59, 59);
-    await updateDoc(doc(db, 'users', modal.user.uid), { subscriptionEnd: Timestamp.fromDate(end), isPro: true, planExpiresAt: end.toISOString(), plan: 'mensuel' });
-    showToast(`✅ Abonnement accordé à ${modal.user.name || modal.user.email} jusqu'au ${end.toLocaleDateString('fr-FR')}`);
+    await updateDoc(doc(db, 'users', modal.user.uid), { subscriptionEnd: Timestamp.fromDate(end), isPro: true, planExpiresAt: end.toISOString(), plan: 'mensuel', tier: grantPremium ? 'premium' : deleteField() });
+    showToast(`✅ Abonnement ${grantPremium ? 'Premium' : 'Pro'} accordé à ${modal.user.name || modal.user.email} jusqu'au ${end.toLocaleDateString('fr-FR')}`);
     setModal(null);
     setSaving(false);
     loadUsers();
@@ -371,6 +372,7 @@ export default function SuperAdminUsersPage() {
                             👤 Rôles
                           </button>
                           <button onClick={() => {
+                            setGrantPremium(false);
                             setModal({ user: u, mode: 'grant' });
                             // Pré-remplir avec aujourd'hui + 1 mois
                             const d = new Date();
@@ -459,6 +461,17 @@ export default function SuperAdminUsersPage() {
               <>
                 <h3 className="text-lg font-black text-gray-900 mb-1">Accorder un abonnement Pro</h3>
                 <p className="text-sm text-gray-500 mb-6">Pour <span className="font-semibold text-gray-800">{modal.user.name || modal.user.email}</span></p>
+                <label className="block text-sm font-semibold text-gray-700 mb-2">Niveau</label>
+                <div className="flex gap-2 mb-4">
+                  <button type="button" onClick={() => setGrantPremium(false)}
+                    className={`flex-1 py-2 rounded-xl border text-sm font-semibold ${!grantPremium ? 'bg-green-700 text-white border-green-700' : 'border-gray-200 text-gray-600'}`}>
+                    ⭐ Pro
+                  </button>
+                  <button type="button" onClick={() => setGrantPremium(true)}
+                    className={`flex-1 py-2 rounded-xl border text-sm font-semibold ${grantPremium ? 'bg-yellow-600 text-white border-yellow-600' : 'border-gray-200 text-gray-600'}`}>
+                    👑 Premium (cours vidéo)
+                  </button>
+                </div>
                 <label className="block text-sm font-semibold text-gray-700 mb-2">Date de fin d'abonnement</label>
                 <input type="date" value={grantDate} onChange={e => setGrantDate(e.target.value)}
                   min={new Date().toISOString().split('T')[0]}
