@@ -22,6 +22,8 @@ interface Plan {
 // Les montants FCFA doivent rester alignés avec src/lib/plans.ts (facturation serveur)
 // ⚠️ Passer à false dès que PayDunya est rétabli
 const PAYDUNYA_DOWN = false; // ✅ Bictorys actif
+// Fournisseur Mobile Money : 'paydunya' (nouveau compte Sénégal, 17/12/2026) ou 'bictorys' (ancien)
+const MOBILE_MONEY_PROVIDER: 'paydunya' | 'bictorys' = 'paydunya';
 // Taux fixe CFA (1 EUR = 655.957 XOF)
 const EUR_RATE = 655.957;
 /** Convertit un montant FCFA en centimes EUR (arrondi) puis affiche €X.XX */
@@ -290,6 +292,37 @@ function AbonnementContent() {
     }
   };
 
+  const handlePaydunya = async (planId: string) => {
+    if (!user) return;
+    setError('');
+    setLoading(planId);
+    try {
+      const codeToSend = await referralForPayment();
+      if (codeToSend === undefined) return;
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/paydunya/create-invoice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({
+          plan: planId,
+          referralCode: codeToSend,
+        }),
+      });
+      const data = await res.json();
+      if (data.checkoutUrl) {
+
+
+        window.location.href = data.checkoutUrl;
+      } else {
+        setError(data.error || 'Erreur lors de la création du paiement');
+      }
+    } catch {
+      setError('Erreur réseau. Réessayez.');
+    } finally {
+      setLoading(null);
+    }
+  };
+
   const handleStripe = async (planId: string) => {
     if (!user) return;
     setError('');
@@ -386,7 +419,7 @@ function AbonnementContent() {
               {canBuy && showPaydunya && (
               <button
                 disabled={PAYDUNYA_DOWN || loading === plan.id}
-                onClick={() => !PAYDUNYA_DOWN && handleBictorys(plan.id)}
+                onClick={() => !PAYDUNYA_DOWN && (MOBILE_MONEY_PROVIDER === 'paydunya' ? handlePaydunya(plan.id) : handleBictorys(plan.id))}
                 title={PAYDUNYA_DOWN ? 'Service temporairement indisponible' : undefined}
                 style={{
                   width: '100%',
