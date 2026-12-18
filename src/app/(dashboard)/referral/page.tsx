@@ -40,6 +40,12 @@ export default function ReferralPage() {
   const [withdrawMsg, setWithdrawMsg] = useState('');
   const [pendingNet, setPendingNet] = useState<number | null>(null); // net à confirmer quand des frais s'appliquent
   const [bonusInfo, setBonusInfo] = useState<{
+    bonus?: {
+      enabled: boolean; endDate: string | null;
+      amounts: Record<'semaine' | 'mensuel' | 'premium_mensuel' | 'annuel' | 'premium_annuel', number>;
+      holdDays: number; annualStayDays: number;
+      secondHalfWindowDays: { weekly: number; monthly: number }; freeProWeek: boolean;
+    };
     pendingBonus: number;
     lastRequestAt: string | null;
     withdraw: { minAmount: number; scheduleDays: number[]; earlyFeePercent: number; earlyWindowDays: number; nextScheduledDate: string };
@@ -366,6 +372,34 @@ export default function ReferralPage() {
             ))}
           </div>
 
+          {bonusInfo?.bonus?.enabled && (
+            <div style={{ marginBottom: 16, padding: '16px 18px', background: 'linear-gradient(135deg,#fff7ed 0%,#fef3c7 100%)', border: '1px solid #fcd34d', borderRadius: 14 }}>
+              <p style={{ margin: '0 0 4px', fontSize: 16, fontWeight: 800, color: '#92400e' }}>🎁 Bonus de parrainage — offre en cours</p>
+              <p style={{ margin: '0 0 10px', fontSize: 13, color: '#78350f' }}>
+                {bonusInfo.bonus.endDate
+                  ? <>Valable jusqu’au <strong>{new Date(bonusInfo.bonus.endDate).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}</strong>.</>
+                  : <>Offre limitée dans le temps — profitez-en dès maintenant.</>}
+                {' '}Bonus versé une seule fois pour chaque nouveau filleul qui s’abonne (paiement en ligne), <strong>à la place</strong> des 10 % du premier paiement.
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8, marginBottom: 10 }}>
+                {([
+                  ['semaine', 'Hebdomadaire'], ['mensuel', 'Pro mensuel'], ['premium_mensuel', 'Premium mensuel'],
+                  ['annuel', 'Pro annuel'], ['premium_annuel', 'Premium annuel'],
+                ] as const).map(([k, label]) => (
+                  <div key={k} style={{ background: 'white', borderRadius: 10, padding: '8px 10px', border: '1px solid #fde68a' }}>
+                    <p style={{ margin: 0, fontSize: 11, color: '#6b7280' }}>{label}</p>
+                    <p style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#166534' }}>{bonusInfo.bonus!.amounts[k].toLocaleString('fr-FR')} FCFA</p>
+                  </div>
+                ))}
+              </div>
+              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: '#78350f', lineHeight: 1.6 }}>
+                <li>Versé en 2 moitiés : la 1re après {bonusInfo.bonus.holdDays} jours, la 2e quand le filleul paie son 2e abonnement (sous {bonusInfo.bonus.secondHalfWindowDays.monthly} jours en mensuel, {bonusInfo.bonus.secondHalfWindowDays.weekly} jours en hebdomadaire) ou reste abonné {bonusInfo.bonus.annualStayDays} jours (annuel).</li>
+                {bonusInfo.bonus.freeProWeek && <li>En plus : <strong>1 semaine Pro offerte</strong> pour vous à chaque nouveau filleul qui paie.</li>}
+                <li>Les renouvellements continuent de vous rapporter 10 %. Pas de bonus si le filleul utilise le même numéro de téléphone que vous.</li>
+              </ul>
+            </div>
+          )}
+
           {bonusInfo && (bonusInfo.pendingBonus > 0 || bonusInfo.withdraw) && (
             <div style={{ marginBottom: 16, padding: '12px 16px', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 12, fontSize: 13, color: '#1e3a8a', lineHeight: 1.5 }}>
               {bonusInfo.pendingBonus > 0 && (
@@ -545,8 +579,8 @@ export default function ReferralPage() {
             {[
               { step: '1', text: 'Partagez votre code ou lien à vos élèves, parents ou amis' },
               { step: '2', text: 'Ils arrivent sur la page abonnement avec -5% appliqué automatiquement' },
-              { step: '3', text: 'Dès qu\'ils paient, vous recevez 10% du montant payé sur votre solde' },
-              { step: '4', text: 'La commission s\'accumule à chaque renouvellement' },
+              { step: '3', text: bonusInfo?.bonus?.enabled ? 'Dès que votre filleul paie son premier abonnement, vous gagnez le bonus (en 2 moitiés) + 1 semaine Pro offerte' : 'Dès qu\'ils paient, vous recevez 10% du montant payé sur votre solde' },
+              { step: '4', text: 'Ensuite, 10 % de commission à chaque renouvellement' },
             ].map(item => (
               <div key={item.step} style={{ display: 'flex', gap: 12, alignItems: 'flex-start', marginBottom: 10 }}>
                 <span style={{

@@ -28,6 +28,10 @@ export default function ReferralBonusAdminPage() {
   const [wds, setWds] = useState<Wd[]>([]);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [recipients, setRecipients] = useState<number | null>(null);
+  const [annTitle, setAnnTitle] = useState('🎁 Bonus de parrainage');
+  const [annBody, setAnnBody] = useState('');
+  const [annMsg, setAnnMsg] = useState('');
 
   const call = useCallback(async (url: string, init?: RequestInit) => {
     const token = await user!.getIdToken();
@@ -39,6 +43,8 @@ export default function ReferralBonusAdminPage() {
     const [a, b] = await Promise.all([call('/api/superadmin/referral-bonus-settings'), call('/api/superadmin/withdrawals')]);
     if (a.ok) setS(await a.json()); else setMsg('Accès refusé ou erreur de chargement');
     if (b.ok) setWds((await b.json()).items ?? []);
+    const c = await call('/api/superadmin/announce-bonus');
+    if (c.ok) setRecipients((await c.json()).recipients ?? null);
   }, [user, call]);
   useEffect(() => { load(); }, [load]);
 
@@ -52,6 +58,20 @@ export default function ReferralBonusAdminPage() {
     if (!confirm(action === 'paid' ? 'Confirmer : vous avez envoyé l’argent à cette personne ?' : 'Refuser et rembourser le solde ?')) return;
     const r = await call('/api/superadmin/withdrawals', { method: 'POST', body: JSON.stringify({ id, action }) });
     if (r.ok) load(); else setMsg((await r.json()).error ?? 'Erreur');
+  };
+
+  const defaultBody = (st: Settings) => {
+    const max = Math.max(...Object.values(st.amounts)).toLocaleString('fr-FR');
+    const end = st.endDate ? new Date(st.endDate).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' }) : null;
+    return `Parrainez vos proches et gagnez jusqu'à ${max} FCFA par filleul${end ? ` — offre jusqu'au ${end}` : ''}. Détails dans Parrainage sur samadoom.com`;
+  };
+  const announce = async (testOnly: boolean) => {
+    const body = annBody || (s ? defaultBody(s) : '');
+    if (!testOnly && !confirm(`Envoyer cette notification à ${recipients ?? '?'} appareils ? Cette action est irréversible.`)) return;
+    setAnnMsg('Envoi…');
+    const r = await call('/api/superadmin/announce-bonus', { method: 'POST', body: JSON.stringify({ title: annTitle, body, testOnly }) });
+    const d = await r.json();
+    setAnnMsg(r.ok ? `✅ ${testOnly ? 'Test envoyé' : 'Annonce envoyée'} : ${d.sent} réussi(s), ${d.failed} échec(s)` : (d.error ?? 'Erreur'));
   };
 
   if (!s) return <div style={{ padding: 32 }}>{msg || 'Chargement…'}</div>;
@@ -112,6 +132,17 @@ export default function ReferralBonusAdminPage() {
         {busy ? 'Enregistrement…' : 'Enregistrer les réglages'}
       </button>
       {msg && <p style={{ marginTop: 10, fontSize: 14 }}>{msg}</p>}
+
+      <div style={box}>
+        <h2 style={{ fontSize: 16, margin: '0 0 8px' }}>📣 Annoncer le bonus par notification</h2>
+        <p style={{ margin: '0 0 8px', fontSize: 13, color: '#6b7280' }}>Notification push sur l’appli mobile ({recipients ?? '…'} appareils joignables). Enregistrez d’abord les réglages. Un bandeau s’affiche aussi sur le site pour tous les utilisateurs tant que le bonus est actif. Une seule annonce par heure.</p>
+        <input style={{ ...inp, width: '100%', marginBottom: 8 }} maxLength={80} value={annTitle} onChange={e => setAnnTitle(e.target.value)} />
+        <textarea style={{ ...inp, width: '100%', height: 80 }} maxLength={240} placeholder={defaultBody(s)} value={annBody} onChange={e => setAnnBody(e.target.value)} />
+        <p style={{ margin: '4px 0 10px', fontSize: 12, color: '#6b7280' }}>Laissé vide : le message ci-dessus (grisé) est utilisé, avec le montant max et la date de fin actuels.</p>
+        <button onClick={() => announce(true)} style={{ marginRight: 8, padding: '8px 14px', background: '#e0f2fe', color: '#075985', border: 'none', borderRadius: 8, cursor: 'pointer' }}>Envoyer un test à moi</button>
+        <button onClick={() => announce(false)} style={{ padding: '8px 14px', background: '#166534', color: 'white', border: 'none', borderRadius: 8, cursor: 'pointer' }}>Envoyer à tous</button>
+        {annMsg && <p style={{ marginTop: 8, fontSize: 13 }}>{annMsg}</p>}
+      </div>
 
       <h2 style={{ fontSize: 18, margin: '28px 0 10px' }}>Retraits à valider ({wds.length})</h2>
       {wds.length === 0 && <p style={{ color: '#6b7280', fontSize: 14 }}>Aucune demande en attente.</p>}
