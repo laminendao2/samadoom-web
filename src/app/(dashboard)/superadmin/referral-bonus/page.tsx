@@ -140,7 +140,8 @@ export default function ReferralBonusAdminPage() {
         <textarea style={{ ...inp, width: '100%', height: 80 }} maxLength={240} placeholder={defaultBody(s)} value={annBody} onChange={e => setAnnBody(e.target.value)} />
         <p style={{ margin: '4px 0 10px', fontSize: 12, color: '#6b7280' }}>Laissé vide : le message ci-dessus (grisé) est utilisé, avec le montant max et la date de fin actuels.</p>
         <button onClick={() => announce(true)} style={{ marginRight: 8, padding: '8px 14px', background: '#e0f2fe', color: '#075985', border: 'none', borderRadius: 8, cursor: 'pointer' }}>Envoyer un test à moi</button>
-        <button onClick={() => announce(false)} style={{ padding: '8px 14px', background: '#166534', color: 'white', border: 'none', borderRadius: 8, cursor: 'pointer' }}>Envoyer à tous</button>
+        <button disabled title="Désactivé : Apple exige un consentement marketing dans l’appli" style={{ padding: '8px 14px', background: '#d1d5db', color: '#6b7280', border: 'none', borderRadius: 8, cursor: 'not-allowed' }}>Envoyer à tous (désactivé)</button>
+        <p style={{ margin: '8px 0 0', fontSize: 12, color: '#b45309' }}>Désactivé pour l’instant : la règle Apple 4.5.4 impose un consentement marketing et un désabonnement dans l’appli avant d’envoyer des promotions par notification.</p>
         {annMsg && <p style={{ marginTop: 8, fontSize: 13 }}>{annMsg}</p>}
       </div>
 

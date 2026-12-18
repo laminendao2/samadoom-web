@@ -3,6 +3,9 @@ import { adminDb } from '@/lib/firebase-admin';
 import { verifyRequestUser, isSuperAdminUid } from '@/lib/server-auth';
 
 const EXPO_URL = 'https://exp.host/--/api/v2/push/send';
+// Envoi à tous DÉSACTIVÉ (18/12/2026) : Apple (règle 4.5.4) exige un consentement marketing + désabonnement dans l'appli.
+// Ne passer à true qu'après avoir ajouté ce consentement dans l'appli mobile.
+const BROADCAST_ENABLED = false;
 const TOKEN_RE = /^Expo(nent)?PushToken\[[^\]]+\]$/;
 
 async function guard(req: NextRequest) {
@@ -23,7 +26,7 @@ async function allTokens(): Promise<string[]> {
 export async function GET(req: NextRequest) {
   const g = await guard(req); if (g.error) return g.error;
   const [tokens, last] = await Promise.all([allTokens(), adminDb.collection('config').doc('lastBonusAnnouncement').get()]);
-  return NextResponse.json({ recipients: tokens.length, last: last.data() ?? null });
+  return NextResponse.json({ recipients: tokens.length, last: last.data() ?? null, broadcastEnabled: BROADCAST_ENABLED });
 }
 
 /**
@@ -45,6 +48,9 @@ export async function POST(req: NextRequest) {
     tokens = typeof me === 'string' && TOKEN_RE.test(me) ? [me] : [];
     if (!tokens.length) return NextResponse.json({ error: 'Aucun appareil enregistré sur votre compte (ouvrez l’appli mobile connecté en SuperAdmin)' }, { status: 400 });
   } else {
+    if (!BROADCAST_ENABLED) {
+      return NextResponse.json({ error: 'Envoi à tous désactivé (règle Apple 4.5.4 : consentement marketing requis dans l’appli). Le test à vous seul reste possible.' }, { status: 403 });
+    }
     const lastRef = adminDb.collection('config').doc('lastBonusAnnouncement');
     const last = (await lastRef.get()).data();
     if (last?.sentAt && Date.now() - new Date(last.sentAt).getTime() < 3_600_000) {
