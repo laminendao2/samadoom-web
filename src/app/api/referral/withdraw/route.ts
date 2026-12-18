@@ -4,6 +4,8 @@ import { getAuth } from 'firebase-admin/auth';
 import { FieldValue } from 'firebase-admin/firestore';
 import { paydunyaHeaders } from '@/lib/subscription';
 import { checkDisburseStatus, settleWithdrawal } from '@/lib/withdrawals';
+import { getBonusSettings, releaseDueBonuses } from '@/lib/referralBonus';
+import { evaluateWithdrawal } from '@/lib/referralBonusCore';
 
 const PAYDUNYA_BASE = process.env.PAYDUNYA_MODE === 'live'
   ? 'https://app.paydunya.com/api/v2'
@@ -15,7 +17,7 @@ const WITHDRAW_MODE_MAP: Record<string, string> = {
   'free-money':   'free-money-senegal',
 };
 
-const MIN_WITHDRAW = 2000; // FCFA
+const MIN_WITHDRAW = 2000; // FCFA (valeur par défaut — le minimum réel vient des réglages)
 const MAX_WITHDRAW = 500000; // FCFA par retrait
 
 export async function POST(req: NextRequest) {
@@ -33,7 +35,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Token invalide' }, { status: 401 });
     }
 
-    const { amount, operator } = await req.json();
+    const { amount, operator, expectedNet } = await req.json();
 
     // 2. Validation montant et opérateur
     if (!amount || !operator) {
@@ -46,9 +48,13 @@ export async function POST(req: NextRequest) {
     if (typeof operator !== 'string') {
       return NextResponse.json({ error: 'Champs invalides' }, { status: 400 });
     }
-    if (amount < MIN_WITHDRAW) {
-      return NextResponse.json({ error: `Montant minimum : ${MIN_WITHDRAW} FCFA` }, { status: 400 });
+    // Règles de retrait (réglages SuperAdmin) + libération des moitiés de bonus échues
+    const settings = await getBonusSettings();
+    const minWithdraw = Math.max(MIN_WITHDRAW, settings.withdraw.minAmount);
+    if (amount < minWithdraw) {
+      return NextResponse.json({ error: `Montant minimum : ${minWithdraw} FCFA` }, { status: 400 });
     }
+    await releaseDueBonuses(uid);
     const withdrawMode = Object.prototype.hasOwnProperty.call(WITHDRAW_MODE_MAP, operator)
       ? WITHDRAW_MODE_MAP[operator]
       : undefined;
@@ -85,6 +91,11 @@ export async function POST(req: NextRequest) {
     }
 
     // Un seul retrait en cours a la fois
+    const requestedSnap = await adminDb.collection('withdrawals')
+      .where('userId', '==', uid).where('status', '==', 'requested').limit(1).get();
+    if (!requestedSnap.empty) {
+      return NextResponse.json({ error: 'Une demande de retrait est déjà en attente de validation' }, { status: 409 });
+    }
     const pendingSnap = await adminDb.collection('withdrawals')
       .where('userId', '==', uid).where('status', '==', 'pending').limit(1).get();
     if (!pendingSnap.empty) {
@@ -101,6 +112,19 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Frais éventuels (retrait hors dates fixes ou trop rapproché de la demande précédente)
+    const prev = await adminDb.collection('withdrawals').where('userId', '==', uid).get();
+    const prevTimes = prev.docs.map(d => String(d.data().createdAt ?? '')).filter(Boolean).sort();
+    const lastRequestAt = prevTimes.length ? new Date(prevTimes[prevTimes.length - 1]) : null;
+    const evalW = evaluateWithdrawal(settings, amount, new Date(), lastRequestAt);
+    if (evalW.fee > 0 && expectedNet !== evalW.net) {
+      // L'utilisateur doit confirmer le montant net avant que des frais soient prélevés
+      return NextResponse.json({
+        error: `Des frais de ${evalW.fee} FCFA (${settings.withdraw.earlyFeePercent} %) s'appliquent : vous recevrez ${evalW.net} FCFA. Confirmez pour continuer.`,
+        needsConfirm: true, fee: evalW.fee, net: evalW.net, nextScheduledDate: evalW.nextScheduledDate,
+      }, { status: 409 });
+    }
+
     // 4. Transaction atomique : deduire solde + creer retrait
     const withdrawalRef = adminDb.collection('withdrawals').doc();
     await adminDb.runTransaction(async (tx) => {
@@ -113,13 +137,24 @@ export async function POST(req: NextRequest) {
         userId: uid,
         referralCode: codeDoc.id,
         amount,
+        fee: evalW.fee,
+        net: evalW.net,
         phone: cleanPhone,
         operator,
         withdrawMode,
-        status: 'pending',
+        status: settings.withdraw.manualApproval ? 'requested' : 'pending',
         createdAt: new Date().toISOString(),
       });
     });
+
+    // Validation manuelle : on s'arrête ici, le SuperAdmin traite la demande
+    if (settings.withdraw.manualApproval) {
+      return NextResponse.json({
+        success: true,
+        withdrawalId: withdrawalRef.id,
+        message: `Demande de retrait de ${amount} FCFA enregistrée${evalW.fee ? ` (vous recevrez ${evalW.net} FCFA après frais)` : ''} — elle sera validée prochainement`,
+      });
+    }
 
     // 5. PayDunya get-invoice
     const getInvoiceRes = await fetch(`${PAYDUNYA_BASE}/disburse/get-invoice`, {
@@ -127,7 +162,7 @@ export async function POST(req: NextRequest) {
       headers: paydunyaHeaders(),
       body: JSON.stringify({
         account_alias: cleanPhone,
-        amount: amount,
+        amount: evalW.net,
         withdraw_mode: withdrawMode,
         callback_url: `${process.env.NEXT_PUBLIC_SITE_URL}/api/paydunya/disburse-callback`,
       }),

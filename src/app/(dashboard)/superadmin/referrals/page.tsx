@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 
 interface ReferralCode {
@@ -459,6 +460,7 @@ export default function SuperAdminReferralsPage() {
       {/* En-tête */}
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 28 }}>
         <div>
+          <Link href="/superadmin/referral-bonus" style={{ display: 'inline-block', marginBottom: 10, padding: '8px 14px', background: '#166534', color: 'white', borderRadius: 10, fontWeight: 700, fontSize: 13, textDecoration: 'none' }}>🎁 Bonus de parrainage &amp; retraits à valider</Link>
           <h1 style={{ fontSize: 24, fontWeight: 900, color: '#111827', marginBottom: 4 }}>
             🤝 Parrainage — Vue SuperAdmin
           </h1>

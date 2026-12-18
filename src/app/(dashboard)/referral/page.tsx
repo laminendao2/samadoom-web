@@ -38,11 +38,25 @@ export default function ReferralPage() {
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [withdrawStatus, setWithdrawStatus] = useState<WithdrawStatus>('idle');
   const [withdrawMsg, setWithdrawMsg] = useState('');
+  const [pendingNet, setPendingNet] = useState<number | null>(null); // net à confirmer quand des frais s'appliquent
+  const [bonusInfo, setBonusInfo] = useState<{
+    pendingBonus: number;
+    lastRequestAt: string | null;
+    withdraw: { minAmount: number; scheduleDays: number[]; earlyFeePercent: number; earlyWindowDays: number; nextScheduledDate: string };
+  } | null>(null);
+
+  // Un changement de montant annule la confirmation de frais en cours
+  useEffect(() => { setPendingNet(null); }, [withdrawAmount]);
 
   const fetchReferral = useCallback(async () => {
     if (!user) return;
     try {
       const idToken = await user.getIdToken();
+      // Libère d'abord les moitiés de bonus échues (avant de lire le solde)
+      try {
+        const rs = await fetch('/api/referral/bonus-summary', { headers: { Authorization: `Bearer ${idToken}` } });
+        if (rs.ok) setBonusInfo(await rs.json());
+      } catch { /* non-bloquant */ }
       const res = await fetch('/api/referral/generate', {
         headers: { Authorization: `Bearer ${idToken}` },
       });
@@ -134,8 +148,9 @@ export default function ReferralPage() {
   const handleWithdraw = async () => {
     if (!user) return;
     const amount = parseInt(withdrawAmount, 10);
-    if (!amount || amount < 2000) {
-      setWithdrawMsg('Montant minimum : 2 000 FCFA');
+    const minW = bonusInfo?.withdraw.minAmount ?? 2000;
+    if (!amount || amount < minW) {
+      setWithdrawMsg(`Montant minimum : ${minW.toLocaleString('fr-FR')} FCFA`);
       setWithdrawStatus('error');
       return;
     }
@@ -146,15 +161,21 @@ export default function ReferralPage() {
       const res = await fetch('/api/referral/withdraw', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-        body: JSON.stringify({ amount, operator: withdrawOperator }),
+        body: JSON.stringify({ amount, operator: withdrawOperator, ...(pendingNet !== null ? { expectedNet: pendingNet } : {}) }),
       });
       const data = await res.json();
       if (data.success) {
         setWithdrawStatus('success');
-        setWithdrawMsg(`✅ ${data.message} — vous recevrez un SMS de confirmation.`);
+        setPendingNet(null);
+        setWithdrawMsg(`✅ ${data.message}`);
         setWithdrawAmount('');
         // Actualiser le solde
         await fetchReferral();
+      } else if (data.needsConfirm) {
+        // Frais : l'utilisateur voit le net et confirme en recliquant
+        setPendingNet(data.net);
+        setWithdrawStatus('error');
+        setWithdrawMsg(`${data.error} (Prochaine date sans frais : ${new Date(data.nextScheduledDate).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })}.)`);
       } else {
         setWithdrawStatus('error');
         setWithdrawMsg(data.error ?? 'Erreur lors du retrait');
@@ -345,8 +366,20 @@ export default function ReferralPage() {
             ))}
           </div>
 
+          {bonusInfo && (bonusInfo.pendingBonus > 0 || bonusInfo.withdraw) && (
+            <div style={{ marginBottom: 16, padding: '12px 16px', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 12, fontSize: 13, color: '#1e3a8a', lineHeight: 1.5 }}>
+              {bonusInfo.pendingBonus > 0 && (
+                <p style={{ margin: '0 0 6px' }}>🎁 Bonus en attente : <strong>{bonusInfo.pendingBonus.toLocaleString('fr-FR')} FCFA</strong> — libéré par moitiés (voir les règles ci-dessous).</p>
+              )}
+              <p style={{ margin: 0 }}>
+                Retraits gratuits les {bonusInfo.withdraw.scheduleDays.join(' et ')} de chaque mois (minimum {bonusInfo.withdraw.minAmount.toLocaleString('fr-FR')} FCFA, validation manuelle).
+                Un retrait hors de ces dates, ou à moins de {bonusInfo.withdraw.earlyWindowDays} jours du précédent, coûte {bonusInfo.withdraw.earlyFeePercent} % ; le premier retrait est toujours gratuit.
+              </p>
+            </div>
+          )}
+
           {/* Retrait — juste après les stats */}
-          {referral.balance >= 2000 && (
+          {referral.balance >= (bonusInfo?.withdraw.minAmount ?? 2000) && (
             <div style={{ marginBottom: 20 }}>
               {!showWithdraw ? (
                 <button
@@ -497,7 +530,7 @@ export default function ReferralPage() {
                     {withdrawStatus === 'loading' ? 'Traitement en cours…' :
                      withdrawStatus === 'success' ? '✅ Retrait envoyé' :
                      !profile?.phone ? '📱 Ajoutez votre numéro dans le profil' :
-                     'Confirmer le retrait'}
+                     (pendingNet !== null ? `Confirmer — je recevrai ${pendingNet.toLocaleString('fr-FR')} FCFA` : 'Confirmer le retrait')}
                   </button>
                 </div>
               )}
@@ -529,11 +562,11 @@ export default function ReferralPage() {
             ))}
           </div>
 
-          {referral.balance > 0 && referral.balance < 2000 && (
+          {referral.balance > 0 && referral.balance < (bonusInfo?.withdraw.minAmount ?? 2000) && (
             <div style={{ marginTop: 16, padding: '12px 16px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 12 }}>
               <p style={{ fontSize: 13, color: '#92400e', margin: 0 }}>
                 💰 Solde : <strong>{referral.balance.toLocaleString('fr-FR')} FCFA</strong> —
-                minimum 2 000 FCFA requis pour retirer.
+                minimum {(bonusInfo?.withdraw.minAmount ?? 2000).toLocaleString('fr-FR')} FCFA requis pour retirer.
               </p>
             </div>
           )}

@@ -3,6 +3,8 @@ import { Timestamp, FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { computePlanExpiry, planTier } from '@/lib/plans';
 import { stripeCentsToXof } from '@/lib/fx';
+import { prepareBonusReads, applyBonusWrites, BonusDecision } from '@/lib/referralBonus';
+import type { ReferralBonusSettings } from '@/lib/referralBonusCore';
 
 /** Taux de commission par niveau (web uniquement — PayDunya / Stripe) */
 export const REFERRAL_RATES = [0.10, 0.035, 0.015] as const; // 10% · 3,5% · 1,5% = 15%
@@ -235,6 +237,16 @@ export async function finalizePaidPayment(
       }
     }
 
+    // Bonus de parrainage direct (lectures seulement) — voir src/lib/referralBonus.ts
+    const nowForBonus = new Date();
+    const lvl0 = configLevels[0];
+    const l1Ok = chain.length > 0 && lvl0?.enabled !== false
+      && (!lvl0?.requiresPro || isUserPro(referrerSnapCache.get(chain[0].referrerId)?.data(), nowForBonus));
+    const payerPhone = typeof extraPaymentFields.payerPhone === 'string' ? extraPaymentFields.payerPhone : null;
+    const bonus: { settings: ReferralBonusSettings; decision: BonusDecision } = await prepareBonusReads(tx, {
+      payment, paymentId, chain, userSnap, referrerLevelEnabled: l1Ok, payerPhone, now: nowForBonus,
+    });
+
     // ════════════════════════════════════════════════════════
     // PHASE 2 — CALCULS
     // ════════════════════════════════════════════════════════
@@ -277,8 +289,15 @@ export async function finalizePaidPayment(
     if (payment.referralCode && !existingSavedCode) userUpdate.savedReferralCode = payment.referralCode;
     tx.set(userRef, userUpdate, { merge: true });
 
+    // Bonus de parrainage direct (remplace la commission de niveau 1 sur le premier paiement)
+    applyBonusWrites(tx, bonus.decision, {
+      paymentId, payment, amountInXof, now, settings: bonus.settings, payerPhone, currentEnd: currentAccessEnd,
+    });
+    const level1Replaced = bonus.decision.kind === 'first' && bonus.decision.replaceStandardCommission;
+
     // Commissions multi-niveaux
     for (let i = 0; i < chain.length && i < REFERRAL_RATES.length; i++) {
+      if (i === 0 && level1Replaced) continue;
       const { code, referrerId } = chain[i];
       const rate = REFERRAL_RATES[i];
       const commission = Math.round(amountInXof * rate);
@@ -313,11 +332,11 @@ export async function finalizePaidPayment(
       const codeRef = adminDb.collection('referralCodes').doc(code);
       const codeSnap = codeSnapCache.get(code);
       if (codeSnap?.exists && codeSnap.data()?.userId === referrerId) {
-        const codeData = codeSnap.data()!;
         tx.update(codeRef, {
-          balance: (codeData.balance ?? 0) + commission,
-          totalEarned: (codeData.totalEarned ?? 0) + commission,
-          ...(level === 1 ? { usageCount: (codeData.usageCount ?? 0) + 1 } : {}),
+          // increment() : ne pas écraser un crédit de bonus écrit dans la même transaction
+          balance: FieldValue.increment(commission),
+          totalEarned: FieldValue.increment(commission),
+          ...(level === 1 ? { usageCount: FieldValue.increment(1) } : {}),
         });
       }
     }
@@ -390,6 +409,8 @@ export async function activatePaydunyaPayment(token: string): Promise<PaydunyaAc
     const done = await finalizePaidPayment(token, {
       paidAmount,
       receiptUrl: typeof confirm.receipt_url === 'string' ? confirm.receipt_url : null,
+      payerPhone: typeof (confirm.customer as Record<string, unknown> | undefined)?.phone === 'string'
+        ? String((confirm.customer as Record<string, unknown>).phone) : null,
     });
     if (done.result === 'activated') {
       console.log(`✅ Plan ${payment.plan} activé pour ${payment.userId} (jusqu'au ${done.expiresAt.toISOString()})`);
