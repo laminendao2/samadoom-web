@@ -105,7 +105,7 @@ export default function ReferralBonusAdminPage() {
         <p style={{ margin: '4px 0', fontSize: 14 }}>Jours de paiement gratuits (du mois) : <input style={inp} value={s.withdraw.scheduleDays.join(',')} onChange={e => set({ withdraw: { ...s.withdraw, scheduleDays: e.target.value.split(',').map(x => n(x)).filter(x => x >= 1 && x <= 28) } })} /></p>
         <p style={{ margin: '4px 0', fontSize: 14 }}>Frais anticipé : <input style={{ ...inp, width: 70 }} type="number" min={0} max={50} value={s.withdraw.earlyFeePercent} onChange={e => set({ withdraw: { ...s.withdraw, earlyFeePercent: n(e.target.value) } })} /> % si hors date ou moins de{' '}
           <input style={{ ...inp, width: 70 }} type="number" min={0} value={s.withdraw.earlyWindowDays} onChange={e => set({ withdraw: { ...s.withdraw, earlyWindowDays: n(e.target.value) } })} /> jours après la demande précédente</p>
-        <label style={{ fontSize: 14 }}><input type="checkbox" checked={s.withdraw.manualApproval} onChange={e => set({ withdraw: { ...s.withdraw, manualApproval: e.target.checked } })} /> Validation manuelle (décochez seulement quand le Payout PayDunya est activé)</label>
+        <label style={{ fontSize: 14 }}><input type="checkbox" checked={s.withdraw.manualApproval} onChange={e => set({ withdraw: { ...s.withdraw, manualApproval: e.target.checked } })} /> Validation manuelle par vous (à cocher seulement si le Payout PayDunya est indisponible ; sinon les retraits partent automatiquement)</label>
       </div>
 
       <button onClick={save} disabled={busy} style={{ padding: '12px 22px', background: '#166534', color: 'white', border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>

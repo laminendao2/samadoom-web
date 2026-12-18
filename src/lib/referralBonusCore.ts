@@ -30,7 +30,7 @@ export const DEFAULT_BONUS_SETTINGS: ReferralBonusSettings = {
   secondHalfWindowDays: { weekly: 21, monthly: 45 },
   annualStayDays: 60,
   freeProWeek: { enabled: true, maxPerMonth: 4 },
-  withdraw: { minAmount: 2000, scheduleDays: [1, 15], earlyFeePercent: 5, earlyWindowDays: 14, manualApproval: true },
+  withdraw: { minAmount: 2000, scheduleDays: [1, 15], earlyFeePercent: 5, earlyWindowDays: 14, manualApproval: false },
 };
 
 const num = (v: unknown, d: number, min = 0, max = 10_000_000): number => {

@@ -372,7 +372,7 @@ export default function ReferralPage() {
                 <p style={{ margin: '0 0 6px' }}>🎁 Bonus en attente : <strong>{bonusInfo.pendingBonus.toLocaleString('fr-FR')} FCFA</strong> — libéré par moitiés (voir les règles ci-dessous).</p>
               )}
               <p style={{ margin: 0 }}>
-                Retraits gratuits les {bonusInfo.withdraw.scheduleDays.join(' et ')} de chaque mois (minimum {bonusInfo.withdraw.minAmount.toLocaleString('fr-FR')} FCFA, validation manuelle).
+                Retraits gratuits les {bonusInfo.withdraw.scheduleDays.join(' et ')} de chaque mois (minimum {bonusInfo.withdraw.minAmount.toLocaleString('fr-FR')} FCFA).
                 Un retrait hors de ces dates, ou à moins de {bonusInfo.withdraw.earlyWindowDays} jours du précédent, coûte {bonusInfo.withdraw.earlyFeePercent} % ; le premier retrait est toujours gratuit.
               </p>
             </div>
