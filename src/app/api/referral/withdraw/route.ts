@@ -103,6 +103,11 @@ export async function POST(req: NextRequest) {
       const pendingDoc = pendingSnap.docs[0];
       const pendingToken = pendingDoc.data().disburseToken;
       const real = pendingToken ? await checkDisburseStatus(pendingToken) : 'unknown';
+      const ageMs = Date.now() - new Date(String(pendingDoc.data().createdAt ?? 0)).getTime();
+      if (!pendingToken && ageMs > 90_000) {
+        // Retrait reste sans jeton PayDunya (plantage serveur) : on le ferme et on rembourse
+        await settleWithdrawal(pendingDoc.id, 'failed', { failReason: 'Interrompu avant envoi a PayDunya' });
+      } else
       if (real === 'success') {
         await settleWithdrawal(pendingDoc.id, 'paid');
       } else if (real === 'failed') {
@@ -157,6 +162,7 @@ export async function POST(req: NextRequest) {
     }
 
     // 5. PayDunya get-invoice
+    try {
     const getInvoiceRes = await fetch(`${PAYDUNYA_BASE}/disburse/get-invoice`, {
       method: 'POST',
       headers: paydunyaHeaders(),
@@ -217,6 +223,17 @@ export async function POST(req: NextRequest) {
       withdrawalId: withdrawalRef.id,
       message: `Retrait de ${amount} FCFA en cours`,
     });
+    } catch (payErr) {
+      // Exception pendant l'appel PayDunya : on ne laisse pas le solde debite sans virement
+      const failReason = `Exception: ${payErr instanceof Error ? payErr.message : String(payErr)}`.slice(0, 300);
+      console.error('Withdraw PayDunya exception:', payErr);
+      const cur = await withdrawalRef.get();
+      if (cur.data()?.status === 'pending' && !cur.data()?.disburseToken) {
+        await settleWithdrawal(withdrawalRef.id, 'failed', { failReason });
+        return NextResponse.json({ error: `Virement impossible (${failReason}). Votre solde a ete recredite.` }, { status: 502 });
+      }
+      throw payErr;
+    }
 
   } catch (err) {
     console.error('Withdraw error:', err);
