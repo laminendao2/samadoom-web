@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuth } from 'firebase-admin/auth';
 import { adminDb } from '@/lib/firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
+import { getAiQuota, tierFromUser, consumeQuestion, refundQuestion, QuotaResult } from '@/lib/aiQuota';
 
 // Même région que PayDunya — évite les blocages Cloudflare WAF depuis les régions US
 export const preferredRegion = 'cdg1';
@@ -57,6 +58,19 @@ export async function POST(req: NextRequest) {
     if (!apiKey) {
       return NextResponse.json({ error: 'Service IA non configuré' }, { status: 503 });
     }
+
+    // 4b) Quota quotidien selon l'abonnement (Firestore : web PayDunya, SuperAdmin et webhook RevenueCat des stores)
+    const quotaSettings = await getAiQuota();
+    const userDoc = await adminDb.collection('users').doc(uid).get();
+    const tier = tierFromUser(userDoc.data());
+    const quota: QuotaResult = await consumeQuestion(uid, tier, quotaSettings);
+    if (!quota.allowed) {
+      return NextResponse.json({
+        error: `Limite du jour atteinte (${quota.limit} question${quota.limit > 1 ? 's' : ''} par jour). Reviens demain ou passe à une formule supérieure.`,
+        code: 'ai_quota', limit: quota.limit, used: quota.used, tier: quota.tier,
+      }, { status: 403 });
+    }
+    const quotaInfo = { limit: quota.limit, used: quota.used, remaining: Math.max(0, quota.limit - quota.used), tier: quota.tier, enforced: quota.enforced };
 
     // 5) Construction du payload Gemini
     const contents: { role: string; parts: { text: string }[] }[] = [];
@@ -119,6 +133,7 @@ export async function POST(req: NextRequest) {
       const errText = await geminiRes!.text();
       const geminiStatus = geminiRes!.status;
       console.error('Gemini error (final):', geminiStatus, errText.slice(0, 500));
+      await refundQuestion(uid); // l'échec ne consomme pas la question de l'utilisateur
       if (geminiStatus === 429) {
         // Status 429 sans body → vieux app construit "Erreur 429" → msg.includes('429') = true → "Attends"
         return NextResponse.json({}, { status: 429 });
@@ -166,7 +181,7 @@ export async function POST(req: NextRequest) {
     } catch { /* non bloquant */ }
 
     // Retourne "text" (mobile) ET "reply" (web) pour compatibilité
-    return NextResponse.json({ text: finalReply, reply: finalReply });
+    return NextResponse.json({ text: finalReply, reply: finalReply, quota: quotaInfo });
 
   } catch (err) {
     console.error('Chat API error:', err);

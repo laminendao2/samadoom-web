@@ -32,6 +32,8 @@ export default function ReferralBonusAdminPage() {
   const [annTitle, setAnnTitle] = useState('🎁 Bonus de parrainage');
   const [annBody, setAnnBody] = useState('');
   const [annMsg, setAnnMsg] = useState('');
+  const [ai, setAi] = useState<{ enforce: boolean; free: number; pro: number; premium: number } | null>(null);
+  const [aiMsg, setAiMsg] = useState('');
 
   const call = useCallback(async (url: string, init?: RequestInit) => {
     const token = await user!.getIdToken();
@@ -43,6 +45,8 @@ export default function ReferralBonusAdminPage() {
     const [a, b] = await Promise.all([call('/api/superadmin/referral-bonus-settings'), call('/api/superadmin/withdrawals')]);
     if (a.ok) setS(await a.json()); else setMsg('Accès refusé ou erreur de chargement');
     if (b.ok) setWds((await b.json()).items ?? []);
+    const q = await call('/api/superadmin/ai-quota');
+    if (q.ok) setAi(await q.json());
     const c = await call('/api/superadmin/announce-bonus');
     if (c.ok) setRecipients((await c.json()).recipients ?? null);
   }, [user, call]);
@@ -64,6 +68,12 @@ export default function ReferralBonusAdminPage() {
     const max = Math.max(...Object.values(st.amounts)).toLocaleString('fr-FR');
     const end = st.endDate ? new Date(st.endDate).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' }) : null;
     return `Parrainez vos proches et gagnez jusqu'à ${max} FCFA par filleul${end ? ` — offre jusqu'au ${end}` : ''}. Détails dans Parrainage sur samadoom.com`;
+  };
+  const saveAi = async () => {
+    if (!ai) return; setAiMsg('Enregistrement…');
+    const r = await call('/api/superadmin/ai-quota', { method: 'POST', body: JSON.stringify(ai) });
+    const d = await r.json();
+    if (r.ok) { setAi(d.settings); setAiMsg('✅ Enregistré'); } else setAiMsg(d.error ?? 'Erreur');
   };
   const announce = async (testOnly: boolean) => {
     const body = annBody || (s ? defaultBody(s) : '');
@@ -132,6 +142,15 @@ export default function ReferralBonusAdminPage() {
         {busy ? 'Enregistrement…' : 'Enregistrer les réglages'}
       </button>
       {msg && <p style={{ marginTop: 10, fontSize: 14 }}>{msg}</p>}
+
+      {ai && (
+        <div style={box}>
+          <h2 style={{ fontSize: 16, margin: '0 0 8px' }}>🤖 Sama IA — questions par jour</h2>
+          <p style={{ margin: '0 0 8px', fontSize: 13 }}>Gratuit <input style={{ ...inp, width: 70 }} type="number" min={0} value={ai.free} onChange={e => setAi({ ...ai, free: Math.max(0, Math.round(Number(e.target.value) || 0)) })} /> · Pro <input style={{ ...inp, width: 70 }} type="number" min={0} value={ai.pro} onChange={e => setAi({ ...ai, pro: Math.max(0, Math.round(Number(e.target.value) || 0)) })} /> · Premium <input style={{ ...inp, width: 70 }} type="number" min={0} value={ai.premium} onChange={e => setAi({ ...ai, premium: Math.max(0, Math.round(Number(e.target.value) || 0)) })} /></p>
+          <label style={{ fontSize: 14 }}><input type="checkbox" checked={ai.enforce} onChange={e => setAi({ ...ai, enforce: e.target.checked })} /> <strong>Appliquer les limites</strong> (à cocher seulement quand la mise à jour mobile est diffusée à tous — sinon les anciennes versions de l’appli afficheraient une erreur)</label>
+          <p style={{ margin: '8px 0' }}><button onClick={saveAi} style={{ padding: '8px 14px', background: '#166534', color: 'white', border: 'none', borderRadius: 8, cursor: 'pointer' }}>Enregistrer</button> <span style={{ fontSize: 13 }}>{aiMsg}</span></p>
+        </div>
+      )}
 
       <div style={box}>
         <h2 style={{ fontSize: 16, margin: '0 0 8px' }}>📣 Annoncer le bonus par notification</h2>
