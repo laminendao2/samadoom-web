@@ -498,7 +498,7 @@ export default function ReferralPage() {
                   {/* Montant */}
                   <div style={{ marginBottom: 20 }}>
                     <p style={{ fontSize: 13, color: '#374151', fontWeight: 600, marginBottom: 8 }}>
-                      Montant (min 2 000 FCFA, max {referral.balance.toLocaleString('fr-FR')} FCFA)
+                      Montant (min {(bonusInfo?.withdraw.minAmount ?? 2000).toLocaleString('fr-FR')} FCFA, max {referral.balance.toLocaleString('fr-FR')} FCFA)
                     </p>
                     <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
                       {[2000, 5000, 10000].filter(v => v <= referral.balance).map(v => (
@@ -527,7 +527,7 @@ export default function ReferralPage() {
                       placeholder="Montant en FCFA"
                       value={withdrawAmount}
                       onChange={e => setWithdrawAmount(e.target.value)}
-                      min={2000}
+                      min={bonusInfo?.withdraw.minAmount ?? 2000}
                       max={referral.balance}
                       style={{
                         width: '100%', padding: '12px 14px', borderRadius: 10,
