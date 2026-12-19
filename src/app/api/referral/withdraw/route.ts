@@ -173,7 +173,11 @@ export async function POST(req: NextRequest) {
         callback_url: `${process.env.NEXT_PUBLIC_SITE_URL}/api/paydunya/disburse-callback`,
       }),
     });
-    const getInvoiceData = await getInvoiceRes.json();
+    const getInvoiceText = await getInvoiceRes.text();
+    let getInvoiceData: any = {};
+    try { getInvoiceData = JSON.parse(getInvoiceText); } catch {
+      throw new Error(`PayDunya get-invoice HTTP ${getInvoiceRes.status} reponse non JSON: ${getInvoiceText.slice(0, 120) || '(vide)'} [mode=${process.env.PAYDUNYA_MODE ?? 'non defini'}]`);
+    }
     console.log('PayDunya get-invoice:', getInvoiceData?.response_code);
 
     if (!getInvoiceData?.disburse_token) {
@@ -191,7 +195,11 @@ export async function POST(req: NextRequest) {
       headers: paydunyaHeaders(),
       body: JSON.stringify({ disburse_invoice: disburseToken }),
     });
-    const submitData = await submitRes.json();
+    const submitText = await submitRes.text();
+    let submitData: any = {};
+    try { submitData = JSON.parse(submitText); } catch {
+      throw new Error(`PayDunya submit-invoice HTTP ${submitRes.status} reponse non JSON: ${submitText.slice(0, 120) || '(vide)'}`);
+    }
     console.log('PayDunya submit-invoice:', submitData?.response_code, submitData?.status);
 
     await withdrawalRef.update({
