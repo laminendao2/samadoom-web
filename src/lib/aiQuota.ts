@@ -4,15 +4,15 @@ import { adminDb } from '@/lib/firebase-admin';
 export type AiTier = 'free' | 'pro' | 'premium';
 export interface AiQuotaSettings { enforce: boolean; free: number; pro: number; premium: number }
 
-// Par défaut : compteur actif mais limite NON appliquée (enforce=false) tant que l'application mobile à jour n'est pas diffusée.
-export const DEFAULT_AI_QUOTA: AiQuotaSettings = { enforce: false, free: 2, pro: 10, premium: 50 };
+// Par défaut les limites sont appliquées (protège le coût Gemini). Les anciennes versions de l'appli mobile affichent seulement une erreur générique au-delà de la limite.
+export const DEFAULT_AI_QUOTA: AiQuotaSettings = { enforce: true, free: 2, pro: 10, premium: 50 };
 
 const int = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1000, Math.max(0, Math.round(v))) : d);
 
 export function normalizeAiQuota(raw: unknown): AiQuotaSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   return {
-    enforce: r.enforce === true,
+    enforce: r.enforce === undefined ? DEFAULT_AI_QUOTA.enforce : r.enforce === true,
     free: int(r.free, DEFAULT_AI_QUOTA.free),
     pro: int(r.pro, DEFAULT_AI_QUOTA.pro),
     premium: int(r.premium, DEFAULT_AI_QUOTA.premium),

@@ -147,7 +147,7 @@ export default function ReferralBonusAdminPage() {
         <div style={box}>
           <h2 style={{ fontSize: 16, margin: '0 0 8px' }}>🤖 Sama IA — questions par jour</h2>
           <p style={{ margin: '0 0 8px', fontSize: 13 }}>Gratuit <input style={{ ...inp, width: 70 }} type="number" min={0} value={ai.free} onChange={e => setAi({ ...ai, free: Math.max(0, Math.round(Number(e.target.value) || 0)) })} /> · Pro <input style={{ ...inp, width: 70 }} type="number" min={0} value={ai.pro} onChange={e => setAi({ ...ai, pro: Math.max(0, Math.round(Number(e.target.value) || 0)) })} /> · Premium <input style={{ ...inp, width: 70 }} type="number" min={0} value={ai.premium} onChange={e => setAi({ ...ai, premium: Math.max(0, Math.round(Number(e.target.value) || 0)) })} /></p>
-          <label style={{ fontSize: 14 }}><input type="checkbox" checked={ai.enforce} onChange={e => setAi({ ...ai, enforce: e.target.checked })} /> <strong>Appliquer les limites</strong> (à cocher seulement quand la mise à jour mobile est diffusée à tous — sinon les anciennes versions de l’appli afficheraient une erreur)</label>
+          <label style={{ fontSize: 14 }}><input type="checkbox" checked={ai.enforce} onChange={e => setAi({ ...ai, enforce: e.target.checked })} /> <strong>Appliquer les limites</strong> (décochez pour redonner un accès sans limite à tout le monde)</label>
           <p style={{ margin: '8px 0' }}><button onClick={saveAi} style={{ padding: '8px 14px', background: '#166534', color: 'white', border: 'none', borderRadius: 8, cursor: 'pointer' }}>Enregistrer</button> <span style={{ fontSize: 13 }}>{aiMsg}</span></p>
         </div>
       )}
