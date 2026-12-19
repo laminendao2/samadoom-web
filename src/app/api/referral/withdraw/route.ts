@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
     }
     // Règles de retrait (réglages SuperAdmin) + libération des moitiés de bonus échues
     const settings = await getBonusSettings();
-    const minWithdraw = Math.max(MIN_WITHDRAW, settings.withdraw.minAmount);
+    const minWithdraw = settings.withdraw.minAmount; // réglable (plancher 100 dans les réglages)
     if (amount < minWithdraw) {
       return NextResponse.json({ error: `Montant minimum : ${minWithdraw} FCFA` }, { status: 400 });
     }
